@@ -39,12 +39,12 @@
       <div class="docs-content">
         <section class="card docs-section" id="memorias" aria-labelledby="memorias-heading">
           <h2 id="memorias-heading">Registrar memórias</h2>
-          <p>Cada memória é uma nota que você pode buscar e atualizar. Se estiver abrindo o Sherlock pela primeira vez neste computador, rode estes comandos na pasta do projeto com Node.js 24 ou superior.</p>
+          <p>Cada memória é uma nota que você pode buscar e atualizar. Para acessar a base em produção, abra o <a href="https://sherlock.modestolabs.com/">painel do Sherlock</a>. Para rodar uma cópia local pela primeira vez, execute estes comandos na pasta do projeto com Node.js 24 ou superior.</p>
           <pre><code>npm ci
 npm run setup
 npm start</code></pre>
           <ol>
-            <li>Abra o <a href="/">painel do Sherlock</a> e entre com a chave <code>RAG_ADMIN_TOKEN</code>. No uso local, ela fica no arquivo <code>.env</code> do projeto.</li>
+            <li>Entre no painel com a chave <code>RAG_ADMIN_TOKEN</code> da instalação que você está usando. No ambiente local, ela fica no arquivo <code>.env</code> do projeto.</li>
             <li>Clique em <strong>Nova nota</strong> e dê um título fácil de reconhecer. Use <strong>Perfil profissional</strong> para experiências ou formação, <strong>Projeto</strong> para uma iniciativa específica e <strong>Outra nota</strong> para preferências ou informações gerais.</li>
             <li>Escreva ou cole o texto no campo <strong>Conteúdo</strong>. Em <strong>Fonte</strong>, você pode indicar o nome do documento, a data ou um link de referência.</li>
             <li>Clique em <strong>Salvar nota</strong>. Busque uma palavra específica da nota para confirmar que ela pode ser encontrada.</li>
@@ -67,10 +67,10 @@ npm start</code></pre>
           <h2 id="mcp-heading">Instalar o conector MCP</h2>
           <p>O MCP é a conexão que permite à IA buscar, listar e ler as notas do Sherlock. Configure o endereço e uma chave de leitura no cliente que você usa.</p>
           <dl class="docs-settings">
-            <dt>Endereço local</dt>
-            <dd><code>http://127.0.0.1:8787/mcp</code> para um cliente no mesmo computador, com o Sherlock rodando.</dd>
-            <dt>Endereço hospedado</dt>
-            <dd><code>https://seu-dominio.up.railway.app/mcp</code> como exemplo. Substitua pelo domínio HTTPS do seu Sherlock. Claude e Grok na web precisam que esse endereço seja acessível aos servidores deles.</dd>
+            <dt>Endereço MCP em produção</dt>
+            <dd><code>https://sherlock.modestolabs.com/mcp</code> para acessar a base hospedada pelo Codex, Claude ou Grok.</dd>
+            <dt>Endereço MCP local</dt>
+            <dd><code>http://127.0.0.1:8787/mcp</code> para testar com um cliente no mesmo computador, com o Sherlock rodando localmente.</dd>
             <dt>Chave de leitura</dt>
             <dd>Escolha um dos valores de <code>RAG_MCP_TOKENS</code>. As chaves ficam separadas por vírgulas no <code>.env</code> local ou nas variáveis da hospedagem. Use uma chave por cliente e reserve <code>RAG_ADMIN_TOKEN</code> para o painel.</dd>
           </dl>
@@ -78,17 +78,17 @@ npm start</code></pre>
 
         <section class="card docs-section" id="codex" aria-labelledby="codex-heading">
           <h2 id="codex-heading">Conectar no Codex</h2>
-          <p>Com o Sherlock rodando, abra outro terminal Bash. Ao executar o primeiro comando, cole a chave de leitura e pressione Enter. O terminal mantém o valor oculto.</p>
+          <p>Abra um terminal Bash. Ao executar o primeiro comando, cole a chave de leitura da instalação que você quer conectar e pressione Enter. O terminal mantém o valor oculto.</p>
           <pre><code>read -rs -p 'Cole a chave MCP e pressione Enter ' RAG_CODEX_TOKEN
 printf '\n'
 export RAG_CODEX_TOKEN</code></pre>
           <p>Cadastre o conector e inicie o Codex nesse mesmo terminal, para que ele receba a variável.</p>
           <pre><code>codex mcp add sherlock \
-  --url http://127.0.0.1:8787/mcp \
+  --url https://sherlock.modestolabs.com/mcp \
   --bearer-token-env-var RAG_CODEX_TOKEN
 codex mcp list
 codex</code></pre>
-          <p>Em um terminal novo, carregue a chave de novo antes de iniciar o Codex. Para uma instalação hospedada, use o endereço HTTPS no comando acima. No Codex aberto, use <code>/mcp</code> para conferir se o servidor está ativo.</p>
+          <p>Em um terminal novo, carregue a chave de novo antes de iniciar o Codex. Para testar uma instalação no mesmo computador, use <code>http://127.0.0.1:8787/mcp</code> e a chave de leitura local. No Codex aberto, use <code>/mcp</code> para conferir se o servidor está ativo.</p>
           <h3>Codex no aplicativo</h3>
           <p>O aplicativo e a CLI compartilham o cadastro no mesmo computador. Confira se Sherlock está habilitado em <strong>Configurações → Servidores MCP</strong>. A variável <code>RAG_CODEX_TOKEN</code> precisa estar no ambiente que inicia o aplicativo. Depois de carregar a variável, reinicie o aplicativo e digite <code>/mcp</code> no campo da conversa. <a href="https://learn.chatgpt.com/docs/extend/mcp">MCP no Codex</a></p>
         </section>
@@ -97,7 +97,7 @@ codex</code></pre>
           <h2 id="claude-heading">Conectar no Claude</h2>
           <ol>
             <li>Abra a área de <strong>Conectores</strong> no Claude e adicione um conector web personalizado.</li>
-            <li>Informe o endereço HTTPS do Sherlock, incluindo <code>/mcp</code>.</li>
+            <li>Informe <code>https://sherlock.modestolabs.com/mcp</code> como endereço do conector.</li>
             <li>Em autenticação, selecione <strong>API key</strong> e <strong>Authorization: Bearer</strong>. Cole só o valor da chave de leitura. O Claude acrescenta o prefixo.</li>
             <li>Salve e ative o Sherlock pelo menu de conectores da conversa.</li>
           </ol>
@@ -108,7 +108,7 @@ codex</code></pre>
           <h2 id="grok-heading">Conectar no Grok</h2>
           <ol>
             <li>Abra a <a href="https://grok.com/connectors">página de conectores do Grok</a> e escolha <strong>New Connector</strong> → <strong>Custom</strong>.</li>
-            <li>Informe o endereço HTTPS do Sherlock com <code>/mcp</code>.</li>
+            <li>Informe <code>https://sherlock.modestolabs.com/mcp</code> como endereço do conector.</li>
             <li>Se a interface oferecer autenticação por chave, informe a chave de leitura. Se solicitar um cabeçalho HTTP completo, use <code>Authorization</code> com o valor <code>Bearer SUA_CHAVE</code>.</li>
             <li>Salve o conector e abra uma conversa para fazer a consulta de teste.</li>
           </ol>
@@ -128,7 +128,7 @@ codex</code></pre>
             <dt>A chave foi recusada</dt>
             <dd>Confira se copiou apenas um valor de <code>RAG_MCP_TOKENS</code>. No Codex, verifique se ele foi iniciado no terminal em que a variável foi exportada.</dd>
             <dt>O cliente não consegue se conectar</dt>
-            <dd>Confira se o painel abre e se o endereço termina em <code>/mcp</code>. Para o Claude ou o Grok na web, use o domínio HTTPS da instalação hospedada.</dd>
+            <dd>Confira se o painel abre e se o conector usa <code>https://sherlock.modestolabs.com/mcp</code>. Se estiver testando localmente pelo Codex, mantenha o servidor local rodando.</dd>
             <dt>A IA não encontrou a nota</dt>
             <dd>Confirme que a nota foi salva no painel da mesma instalação, ative o conector na conversa e tente o título ou uma palavra-chave exata.</dd>
           </dl>
