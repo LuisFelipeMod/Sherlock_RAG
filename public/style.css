@@ -29,6 +29,19 @@ button:disabled { opacity: .55; cursor: wait; }
 .topbar-content, main { width: min(1120px, calc(100% - 40px)); margin: auto; }
 .topbar-content { display: flex; min-height: 66px; align-items: center; justify-content: space-between; }
 .brand { font-weight: 750; letter-spacing: -.025em; }
+.brand[href] { color: var(--ink); text-decoration: none; }
+.nav-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--accent);
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+.nav-link:hover { background: #e9f0e8; }
+.topbar-actions { flex-wrap: wrap; justify-content: flex-end; }
 main { padding: 42px 0 54px; }
 h1, h2, p { margin: 0; }
 h1 { font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.05em; line-height: 1.08; }
@@ -60,4 +73,6 @@ label { display: block; font-weight: 650; font-size: .9rem; margin: 14px 0 6px; 
   .heading { flex-wrap: wrap; align-items: start; }
   .card { padding: 18px; }
   main { padding-top: 28px; }
+  .topbar-actions, .topbar-actions .actions { gap: 3px; }
+  .topbar-actions .nav-link, .topbar-actions button { padding-inline: 7px; }
 }

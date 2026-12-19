@@ -11,6 +11,8 @@ flowchart LR
 
 A primeira versão busca palavras-chave em português e ignora diferenças de acentuação. Cada resultado inclui o título, a fonte informada e a data da última edição. A própria IA gera as respostas. A base dispensa uma chave de API de modelo e cobrança própria por embeddings. A conexão ainda precisa estar ativa no cliente, e a IA decide quando consultar com base no pedido e nas instruções.
 
+Com o serviço rodando, abra a opção **Documentação** no painel ou acesse o [guia local](http://127.0.0.1:8787/documentacao/) para ver o passo a passo com um exemplo de nota.
+
 ## Abrir neste computador
 
 1. Com Node.js 24 ou superior, instale as dependências e inicie o serviço.

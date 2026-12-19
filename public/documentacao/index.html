@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Aprenda a registrar memórias no Sherlock e a conectar sua base ao Codex, Claude e Grok pelo MCP.">
+  <title>Documentação · Sherlock</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/documentacao/guia.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-content">
+      <a class="brand" href="/">Sherlock</a>
+      <a class="plain nav-link" href="/">Abrir painel</a>
+    </div>
+  </header>
+
+  <main class="docs">
+    <header class="docs-intro">
+      <h1>Documentação do Sherlock</h1>
+      <p>Registre o que você quer que suas IAs lembrem e conecte a mesma base ao Codex, Claude ou Grok.</p>
+    </header>
+
+    <div class="docs-layout">
+      <nav class="docs-nav" aria-label="Nesta página">
+        <p>Nesta página</p>
+        <ul>
+          <li><a href="#memorias">Registrar memórias</a></li>
+          <li><a href="#mcp">Instalar o conector MCP</a></li>
+          <li><a href="#codex">Codex</a></li>
+          <li><a href="#claude">Claude</a></li>
+          <li><a href="#grok">Grok</a></li>
+          <li><a href="#testar">Testar a conexão</a></li>
+          <li><a href="#solucoes">Resolver problemas</a></li>
+        </ul>
+      </nav>
+
+      <div class="docs-content">
+        <section class="card docs-section" id="memorias" aria-labelledby="memorias-heading">
+          <h2 id="memorias-heading">Registrar memórias</h2>
+          <p>Cada memória é uma nota que você pode buscar e atualizar. Se estiver abrindo o Sherlock pela primeira vez neste computador, rode estes comandos na pasta do projeto com Node.js 24 ou superior.</p>
+          <pre><code>npm ci
+npm run setup
+npm start</code></pre>
+          <ol>
+            <li>Abra o <a href="/">painel do Sherlock</a> e entre com a chave <code>RAG_ADMIN_TOKEN</code>. No uso local, ela fica no arquivo <code>.env</code> do projeto.</li>
+            <li>Clique em <strong>Nova nota</strong> e dê um título fácil de reconhecer. Use <strong>Perfil profissional</strong> para experiências ou formação, <strong>Projeto</strong> para uma iniciativa específica e <strong>Outra nota</strong> para preferências ou informações gerais.</li>
+            <li>Escreva ou cole o texto no campo <strong>Conteúdo</strong>. Em <strong>Fonte</strong>, você pode indicar o nome do documento, a data ou um link de referência.</li>
+            <li>Clique em <strong>Salvar nota</strong>. Busque uma palavra específica da nota para confirmar que ela pode ser encontrada.</li>
+          </ol>
+
+          <div class="docs-example">
+            <h3>Exemplo de uma nota de projeto</h3>
+            <dl>
+              <dt>Título</dt><dd>Agenda de estudos</dd>
+              <dt>Categoria</dt><dd>Projeto</dd>
+              <dt>Conteúdo</dt><dd>Projeto pessoal para organizar sessões de estudo. Implementei o lembrete de revisões em Python. O próximo passo é adicionar um calendário.</dd>
+              <dt>Fonte</dt><dd>Anotações do projeto</dd>
+            </dl>
+          </div>
+
+          <p>Use uma nota por assunto ou projeto. Se algo mudar, abra a nota, edite e salve. O Sherlock atualiza a busca na hora. Você também pode excluir a nota pelo painel ou baixar uma cópia das suas notas em <strong>Exportar</strong>.</p>
+        </section>
+
+        <section class="card docs-section" id="mcp" aria-labelledby="mcp-heading">
+          <h2 id="mcp-heading">Instalar o conector MCP</h2>
+          <p>O MCP é a conexão que permite à IA buscar, listar e ler as notas do Sherlock. Configure o endereço e uma chave de leitura no cliente que você usa.</p>
+          <dl class="docs-settings">
+            <dt>Endereço local</dt>
+            <dd><code>http://127.0.0.1:8787/mcp</code> para um cliente no mesmo computador, com o Sherlock rodando.</dd>
+            <dt>Endereço hospedado</dt>
+            <dd><code>https://seu-dominio.up.railway.app/mcp</code> como exemplo. Substitua pelo domínio HTTPS do seu Sherlock. Claude e Grok na web precisam que esse endereço seja acessível aos servidores deles.</dd>
+            <dt>Chave de leitura</dt>
+            <dd>Escolha um dos valores de <code>RAG_MCP_TOKENS</code>. As chaves ficam separadas por vírgulas no <code>.env</code> local ou nas variáveis da hospedagem. Use uma chave por cliente e reserve <code>RAG_ADMIN_TOKEN</code> para o painel.</dd>
+          </dl>
+        </section>
+
+        <section class="card docs-section" id="codex" aria-labelledby="codex-heading">
+          <h2 id="codex-heading">Conectar no Codex</h2>
+          <p>Com o Sherlock rodando, abra outro terminal Bash. Ao executar o primeiro comando, cole a chave de leitura e pressione Enter. O terminal mantém o valor oculto.</p>
+          <pre><code>read -rs -p 'Cole a chave MCP e pressione Enter ' RAG_CODEX_TOKEN
+printf '\n'
+export RAG_CODEX_TOKEN</code></pre>
+          <p>Cadastre o conector e inicie o Codex nesse mesmo terminal, para que ele receba a variável.</p>
+          <pre><code>codex mcp add sherlock \
+  --url http://127.0.0.1:8787/mcp \
+  --bearer-token-env-var RAG_CODEX_TOKEN
+codex mcp list
+codex</code></pre>
+          <p>Em um terminal novo, carregue a chave de novo antes de iniciar o Codex. Para uma instalação hospedada, use o endereço HTTPS no comando acima. No Codex aberto, use <code>/mcp</code> para conferir se o servidor está ativo.</p>
+          <h3>Codex no aplicativo</h3>
+          <p>O aplicativo e a CLI compartilham o cadastro no mesmo computador. Confira se Sherlock está habilitado em <strong>Configurações → Servidores MCP</strong>. A variável <code>RAG_CODEX_TOKEN</code> precisa estar no ambiente que inicia o aplicativo. Depois de carregar a variável, reinicie o aplicativo e digite <code>/mcp</code> no campo da conversa. <a href="https://learn.chatgpt.com/docs/extend/mcp">MCP no Codex</a></p>
+        </section>
+
+        <section class="card docs-section" id="claude" aria-labelledby="claude-heading">
+          <h2 id="claude-heading">Conectar no Claude</h2>
+          <ol>
+            <li>Abra a área de <strong>Conectores</strong> no Claude e adicione um conector web personalizado.</li>
+            <li>Informe o endereço HTTPS do Sherlock, incluindo <code>/mcp</code>.</li>
+            <li>Em autenticação, selecione <strong>API key</strong> e <strong>Authorization: Bearer</strong>. Cole só o valor da chave de leitura. O Claude acrescenta o prefixo.</li>
+            <li>Salve e ative o Sherlock pelo menu de conectores da conversa.</li>
+          </ol>
+          <p>Em uma conta de equipe, a configuração pode depender de quem administra o workspace. <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Conectores personalizados no Claude</a></p>
+        </section>
+
+        <section class="card docs-section" id="grok" aria-labelledby="grok-heading">
+          <h2 id="grok-heading">Conectar no Grok</h2>
+          <ol>
+            <li>Abra a <a href="https://grok.com/connectors">página de conectores do Grok</a> e escolha <strong>New Connector</strong> → <strong>Custom</strong>.</li>
+            <li>Informe o endereço HTTPS do Sherlock com <code>/mcp</code>.</li>
+            <li>Se a interface oferecer autenticação por chave, informe a chave de leitura. Se solicitar um cabeçalho HTTP completo, use <code>Authorization</code> com o valor <code>Bearer SUA_CHAVE</code>.</li>
+            <li>Salve o conector e abra uma conversa para fazer a consulta de teste.</li>
+          </ol>
+          <p>Se a sua conta oferecer apenas OAuth para o conector, use o Grok Build, que permite configurar um cabeçalho de autenticação. <a href="https://docs.grok.com/grok/connectors">Conectores do Grok</a> · <a href="https://docs.grok.com/build/features/mcp-servers">MCP no Grok Build</a></p>
+        </section>
+
+        <section class="card docs-section" id="testar" aria-labelledby="testar-heading">
+          <h2 id="testar-heading">Testar a conexão</h2>
+          <p>Se você salvou a nota de exemplo, envie esta mensagem em uma conversa nova com o conector ativo.</p>
+          <blockquote>Consulte o Sherlock e diga qual tecnologia usei nos lembretes do projeto Agenda de estudos. Cite o título da nota.</blockquote>
+          <p>A IA deve recuperar a nota <strong>Agenda de estudos</strong> e responder <strong>Python</strong>. Para testar com uma nota sua, troque o projeto por um título que já apareça no painel.</p>
+        </section>
+
+        <section class="card docs-section" id="solucoes" aria-labelledby="solucoes-heading">
+          <h2 id="solucoes-heading">Resolver problemas</h2>
+          <dl class="docs-settings">
+            <dt>A chave foi recusada</dt>
+            <dd>Confira se copiou apenas um valor de <code>RAG_MCP_TOKENS</code>. No Codex, verifique se ele foi iniciado no terminal em que a variável foi exportada.</dd>
+            <dt>O cliente não consegue se conectar</dt>
+            <dd>Confira se o painel abre e se o endereço termina em <code>/mcp</code>. Para o Claude ou o Grok na web, use o domínio HTTPS da instalação hospedada.</dd>
+            <dt>A IA não encontrou a nota</dt>
+            <dd>Confirme que a nota foi salva no painel da mesma instalação, ative o conector na conversa e tente o título ou uma palavra-chave exata.</dd>
+          </dl>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
