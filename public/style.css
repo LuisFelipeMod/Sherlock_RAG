@@ -28,8 +28,17 @@ button:disabled { opacity: .55; cursor: wait; }
 .topbar { background: #fdfefa; border-bottom: 1px solid var(--border); }
 .topbar-content, main { width: min(1120px, calc(100% - 40px)); margin: auto; }
 .topbar-content { display: flex; min-height: 66px; align-items: center; justify-content: space-between; }
-.brand { font-weight: 750; letter-spacing: -.025em; }
-.brand[href] { color: var(--ink); text-decoration: none; }
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: clamp(116px, 34vw, 160px);
+  height: 48px;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+}
+.brand img { flex: none; width: 122%; height: auto; }
 .nav-link {
   display: inline-flex;
   min-height: 44px;
