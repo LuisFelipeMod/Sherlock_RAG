@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import test from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { createApp } from './server.js';
+import { openStore } from './store.js';
+
+const example = {
+  title: 'Projeto demonstrativo',
+  category: 'projeto',
+  body: 'Automação de atendimento com Python e logística.',
+  source: 'Nota de teste',
+};
+
+test('indexa, persiste e atualiza trechos em conjunto com a nota', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'memoria-test-'));
+  const database = join(directory, 'test.sqlite');
+  let store = openStore(database);
+  try {
+    const note = store.save(example);
+    const long = store.save({ ...example, title: 'Outra nota', body: ('Automação longa. '.repeat(100)) + 'Ferramenta Nebulosa.' });
+    store.close();
+    store = openStore(database);
+    assert.equal(store.search({ query: 'Quais projetos usam automacao Python?' })[0].id, note.id);
+    assert.equal(store.search({ query: 'Nebulosa' })[0].id, long.id);
+    assert.equal(store.search({ query: 'automacao', category: 'perfil' }).length, 0);
+    assert.equal(store.search({ query: '(”*&' }).length, 0);
+    const changed = store.save({ ...example, body: 'TypeScript para integração.' }, note.id, note.version);
+    assert.equal(store.save(example, note.id, note.version), undefined);
+    assert.equal(store.search({ query: 'Python' }).length, 0);
+    assert.equal(store.search({ query: 'TypeScript' })[0].id, note.id);
+    assert.equal(store.delete(note.id, changed.version), true);
+    assert.equal(store.search({ query: 'TypeScript' }).length, 0);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', async () => {
+  const key = () => randomBytes(32).toString('base64url');
+  const [adminToken, mcpToken] = [key(), key()];
+  const headers = (token) => ({ Authorization: `Bearer ${token}` });
+  const store = openStore(':memory:');
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, { adminToken, mcpTokens: [mcpToken], port }));
+    const base = `http://127.0.0.1:${port}`;
+    assert.equal((await fetch(base)).status, 200);
+    assert.equal((await fetch(`${base}/api/notes`)).status, 401);
+    assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpToken) })).status, 401);
+    assert.equal((await fetch(`${base}/mcp`, { headers: headers(adminToken) })).status, 401);
+    assert.equal((await fetch(`${base}/api/notes`, {
+      headers: { ...headers(adminToken), Origin: 'https://outro.example' },
+    })).status, 403);
+    const response = await fetch(`${base}/api/notes`, {
+      method: 'POST',
+      headers: { ...headers(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify(example),
+    });
+    assert.equal(response.status, 201);
+    const note = await response.json();
+    const client = new Client({ name: 'teste-mcp', version: '1.0.0' });
+    try {
+      const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: headers(mcpToken) } });
+      await client.connect(transport);
+      const { tools } = await client.listTools();
+      assert.equal(tools.length, 3);
+      assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
+      const result = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'logistica' } });
+      assert.equal(JSON.parse(result.content[0].text)[0].id, note.id);
+      const detail = await client.callTool({ name: 'ler_memoria', arguments: { id: note.id } });
+      assert.equal(JSON.parse(detail.content[0].text).body, example.body);
+    } finally {
+      await client.close();
+    }
+    const exported = await fetch(`${base}/api/export`, { headers: headers(adminToken) });
+    assert.equal((await exported.json()).notes.length, 1);
+  } finally {
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});

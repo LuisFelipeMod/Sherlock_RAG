@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Memória pessoal</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-content">
+      <span class="brand">Memória pessoal</span>
+      <div id="actions" class="actions" hidden>
+        <button class="plain" id="export" type="button">Exportar</button>
+        <button class="plain" id="lock" type="button">Sair</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="login" class="card login" aria-labelledby="login-heading">
+      <h1 id="login-heading">Sua base de conhecimento</h1>
+      <p>Reúna seu perfil profissional e seus projetos em um lugar para consultar de qualquer dispositivo.</p>
+      <form id="login-form">
+        <label for="key">Chave de administração</label>
+        <input id="key" type="password" required autocomplete="current-password" spellcheck="false">
+        <button class="primary" type="submit">Entrar</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </section>
+
+    <div id="workspace" hidden>
+      <div class="heading">
+        <div>
+          <h1>Minha base</h1>
+          <p>Perfil profissional, projetos e outras notas que suas IAs podem consultar.</p>
+        </div>
+        <button class="primary" id="new" type="button">Nova nota</button>
+      </div>
+
+      <div class="layout">
+        <section class="card library" aria-labelledby="library-heading">
+          <h2 id="library-heading">Notas</h2>
+          <form id="search-form">
+            <label for="query">Buscar na base</label>
+            <div class="search-row">
+              <input id="query" type="search" placeholder="Ex. Python, experiência, projeto" maxlength="300">
+              <button type="submit">Buscar</button>
+            </div>
+            <label for="filter">Categoria</label>
+            <select id="filter">
+              <option value="">Todas</option>
+              <option value="perfil">Perfil profissional</option>
+              <option value="projeto">Projetos</option>
+              <option value="outro">Outras notas</option>
+            </select>
+          </form>
+          <p id="result-status" class="muted" role="status"></p>
+          <ul id="results"></ul>
+          <button id="more" type="button" hidden>Mais notas</button>
+        </section>
+
+        <section class="card editor" aria-labelledby="editor-heading">
+          <h2 id="editor-heading">Nova nota</h2>
+          <form id="note-form">
+            <label for="note-title">Título</label>
+            <input id="note-title" required maxlength="150" placeholder="Ex. Perfil profissional">
+            <label for="note-category">Categoria</label>
+            <select id="note-category">
+              <option value="perfil">Perfil profissional</option>
+              <option value="projeto">Projeto</option>
+              <option value="outro">Outra nota</option>
+            </select>
+            <label for="note-body">Conteúdo</label>
+            <textarea id="note-body" required maxlength="45000" rows="12" placeholder="Descreva sua experiência, tecnologias, decisões ou resultados."></textarea>
+            <label for="note-source">Fonte <span class="muted">(opcional)</span></label>
+            <input id="note-source" maxlength="300" placeholder="Ex. Currículo de dezembro de 2026">
+            <div class="actions form-actions">
+              <button class="primary" type="submit">Salvar nota</button>
+              <button class="danger" id="delete" type="button" hidden>Excluir nota</button>
+            </div>
+          </form>
+        </section>
+      </div>
+      <p class="notice" id="notice" role="status" hidden></p>
+    </div>
+  </main>
+</body>
+</html>
