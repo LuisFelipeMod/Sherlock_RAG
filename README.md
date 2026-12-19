@@ -1,6 +1,6 @@
-# Memória pessoal
+# Sherlock
 
-Uma base única para registrar seu perfil profissional, projetos e outras notas. Você administra os dados no navegador. Codex, Claude e Grok consultam a base pelo mesmo endereço MCP e usam os trechos recuperados para responder.
+Sherlock reúne seu perfil profissional, projetos e outras notas em uma base única. Você administra os dados no navegador. Codex, Claude e Grok consultam a base pelo mesmo endereço MCP e usam os trechos recuperados para responder.
 
 ```mermaid
 flowchart LR
@@ -62,13 +62,13 @@ O Railway permite usar a base mesmo com o notebook desligado. O notebook antigo 
 
 O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva de leitura por cliente. Cada uma permite recuperar as notas por meio do conector. Remova uma chave da variável `RAG_MCP_TOKENS` e reinicie o serviço para revogar o acesso daquele cliente.
 
-- **Codex**. Defina `RAG_CODEX_TOKEN` com sua chave do Codex no ambiente que inicia o aplicativo ou a CLI. Registre o servidor com `codex mcp add memoria-pessoal --url https://seu-dominio.up.railway.app/mcp --bearer-token-env-var RAG_CODEX_TOKEN`. Reabra o cliente e confira a lista de ferramentas. Para um teste no mesmo computador, substitua o domínio por `http://127.0.0.1:8787`. [Codex e MCP](https://learn.chatgpt.com/docs/extend/mcp)
+- **Codex**. Defina `RAG_CODEX_TOKEN` com sua chave do Codex no ambiente que inicia o aplicativo ou a CLI. Registre o servidor com `codex mcp add sherlock --url https://seu-dominio.up.railway.app/mcp --bearer-token-env-var RAG_CODEX_TOKEN`. Reabra o cliente e confira a lista de ferramentas. Para um teste no mesmo computador, substitua o domínio por `http://127.0.0.1:8787`. [Codex e MCP](https://learn.chatgpt.com/docs/extend/mcp)
 - **Claude**. Adicione um conector web personalizado pelo endereço MCP. Selecione **API key** e **Authorization: Bearer**, cole a chave do Claude e ative o conector na conversa. O servidor precisa ser acessível pela infraestrutura da Anthropic. [Conectores remotos do Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 - **Grok**. Use **New Connector → Custom** na página de conectores. Informe o endereço e autentique com a chave do Grok quando essa opção estiver disponível na sua conta. No Grok Build, o cliente também aceita um cabeçalho `Authorization: Bearer`. [Conectores do Grok](https://docs.grok.com/grok/connectors) · [MCP no Grok Build](https://docs.grok.com/build/features/mcp-servers)
 - **Celular ou computador**. Abra o painel HTTPS no navegador. Para conversar com a base, use um cliente em que o conector esteja disponível e ativo, como o Claude no celular. [Conectores web e de desktop do Claude](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors)
 
 Para favorecer a busca automática, deixe esta instrução configurada uma vez no cliente ou no projeto, se a interface permitir:
 
-> Quando minha pergunta depender de meu perfil profissional, experiência ou projetos, consulte o conector Memória pessoal antes de responder. Cite a nota usada. Se não houver dados relevantes, diga isso.
+> Quando minha pergunta depender de meu perfil profissional, experiência ou projetos, consulte o conector Sherlock antes de responder. Cite a nota usada. Se não houver dados relevantes, diga isso.
 
 Teste em uma conversa nova com “Quais dos meus projetos usam Python?”. Confira o resultado contra as notas salvas. A ferramenta de busca funciona melhor com termos específicos. As ferramentas de listar e ler ajudam a recuperar a visão geral do perfil e detalhes completos.

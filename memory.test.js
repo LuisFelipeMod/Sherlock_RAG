@@ -55,7 +55,9 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     const port = http.address().port;
     http.on('request', createApp(store, { adminToken, mcpTokens: [mcpToken], port }));
     const base = `http://127.0.0.1:${port}`;
-    assert.equal((await fetch(base)).status, 200);
+    const page = await fetch(base);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Sherlock · Memória pessoal<\/title>/u);
     assert.equal((await fetch(`${base}/api/notes`)).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpToken) })).status, 401);
     assert.equal((await fetch(`${base}/mcp`, { headers: headers(adminToken) })).status, 401);
@@ -73,6 +75,8 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     try {
       const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: headers(mcpToken) } });
       await client.connect(transport);
+      assert.equal(client.getServerVersion()?.name, 'sherlock');
+      assert.equal(client.getServerVersion()?.title, 'Sherlock');
       const { tools } = await client.listTools();
       assert.equal(tools.length, 3);
       assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
