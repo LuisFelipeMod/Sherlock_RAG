@@ -38,7 +38,7 @@ button:disabled { opacity: .55; cursor: wait; }
   overflow: hidden;
   mix-blend-mode: multiply;
 }
-.brand img { flex: none; width: 122%; height: auto; }
+.brand img { flex: none; width: 116%; height: auto; }
 .nav-link {
   display: inline-flex;
   min-height: 44px;
