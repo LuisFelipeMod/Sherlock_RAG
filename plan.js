@@ -10,6 +10,18 @@ const stale = () => new PlanError('A conexão mudou. Conecte sua conta novamente
 
 export class PlanError extends Error {}
 
+export function forwardPlanLimits(headers, res) {
+  for (const name of ['primary', 'secondary']) {
+    const minutes = Number(headers.get(`x-codex-${name}-window-minutes`));
+    const window = minutes === 300 ? '5h' : minutes === 10080 ? 'weekly' : null;
+    const used = headers.get(`x-codex-${name}-used-percent`);
+    const percent = Number(used);
+    if (window && used?.trim() && Number.isFinite(percent) && percent >= 0 && percent <= 100) {
+      res.set(`X-Sherlock-Plan-Remaining-${window}`, String(100 - percent));
+    }
+  }
+}
+
 export function openPlanStore(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS plan_host (id INTEGER PRIMARY KEY CHECK (id=1), host TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS plan_accounts (
@@ -194,6 +206,7 @@ export function registerPlan(app, api, { store, keys, publicOrigin, port, client
     });
     if (!response.ok) throw new PlanError('Falha ao consultar os modelos do plano. Confira a autorização da conta.');
     const { models } = await response.json();
+    forwardPlanLimits(response.headers, res);
     res.json(models.filter((m) => m.visibility === 'list' && typeof m.slug === 'string')
       .map((m) => ({ id: 'chatgpt:' + m.slug, label: 'Plano ChatGPT', model: m.display_name || m.slug })));
   }));

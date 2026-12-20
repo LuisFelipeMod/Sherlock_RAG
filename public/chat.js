@@ -1,3 +1,18 @@
+const preferenceKey = 'sherlock.hiddenChatModels';
+const modelKey = ({ id, model }) => id.startsWith('chatgpt:') ? id : `${id}:${model}`;
+const modelLabel = ({ label, model }) => `${label} · ${model}`;
+const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
+
+function readHiddenModels() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(preferenceKey));
+    if (Array.isArray(saved)) return new Set(saved.filter((key) => typeof key === 'string'));
+  } catch {
+    // The filter can still work for this tab when browser storage is unavailable.
+  }
+  return new Set();
+}
+
 export function createChat({ request, dates, onOpenNote }) {
   const byId = (id) => document.getElementById(id);
   const form = byId('chat-form');
@@ -5,10 +20,17 @@ export function createChat({ request, dates, onOpenNote }) {
   const fullscreen = byId('chat-fullscreen');
   const input = byId('chat-input');
   const provider = byId('chat-provider');
+  const manageModels = byId('chat-models-open');
+  const modelsDialog = byId('chat-models-dialog');
+  const modelsForm = byId('chat-models-form');
+  const modelsList = byId('chat-models-list');
+  const modelsError = byId('chat-models-error');
   const effort = byId('chat-effort');
   const providerStatus = byId('chat-provider-status');
   const retry = byId('chat-provider-retry');
   const planSettings = byId('plan-settings');
+  const planSummary = byId('plan-summary');
+  const planUsage = byId('plan-usage');
   const planAccount = byId('plan-account');
   const planLogin = byId('plan-login');
   const planSwitch = byId('plan-switch');
@@ -25,13 +47,50 @@ export function createChat({ request, dates, onOpenNote }) {
   let modelRequest;
   let pending;
   let loaded = false;
+  let catalog = [];
+  let hiddenModels = readHiddenModels();
+
+  function visibleModels() {
+    const visible = catalog.filter((model) => !hiddenModels.has(modelKey(model)));
+    return visible.length ? visible : catalog;
+  }
+
+  function renderProviders({ selected = provider.value, placeholder } = {}) {
+    provider.replaceChildren(...visibleModels().map((model) => new Option(modelLabel(model), model.id)));
+    if (placeholder) {
+      provider.prepend(new Option(placeholder, ''));
+      provider.value = '';
+    } else if ([...provider.options].some(({ value }) => value === selected)) {
+      provider.value = selected;
+    }
+  }
+
+  function renderPlanUsage(headers) {
+    const remaining = (window) => {
+      const raw = headers?.get(`X-Sherlock-Plan-Remaining-${window}`);
+      const value = Number(raw);
+      return raw?.trim() && Number.isFinite(value) && value >= 0 && value <= 100
+        ? percent.format(value / 100)
+        : null;
+    };
+    const fiveHours = remaining('5h');
+    const weekly = remaining('weekly');
+    planUsage.textContent = fiveHours || weekly
+      ? `Restante no plano · 5 h ${fiveHours ?? 'indisponível'} · Semanal ${weekly ?? 'indisponível'}`
+      : 'Limites do plano indisponíveis.';
+    byId('plan-usage-link').hidden = planUsage.hidden;
+  }
 
   function setExpanded(expanded) {
     panel.classList.toggle('expanded', expanded);
-    fullscreen.textContent = expanded ? 'Sair da tela cheia' : 'Tela cheia';
+    const label = expanded ? 'Sair da tela cheia' : 'Tela cheia';
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.setAttribute('aria-pressed', String(expanded));
+    fullscreen.title = label;
   }
 
   function restoreSize() {
+    if (modelsDialog.open) modelsDialog.close();
     setExpanded(false);
     if (document.fullscreenElement === panel) void document.exitFullscreen().catch(() => {});
   }
@@ -55,7 +114,7 @@ export function createChat({ request, dates, onOpenNote }) {
     if (document.fullscreenElement !== panel) setExpanded(false);
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && panel.classList.contains('expanded')) {
+    if (event.key === 'Escape' && !modelsDialog.open && panel.classList.contains('expanded')) {
       restoreSize();
       fullscreen.focus();
     }
@@ -64,6 +123,7 @@ export function createChat({ request, dates, onOpenNote }) {
   function updateControls() {
     for (const button of [planLogin, planSwitch, planRemove]) button.disabled = Boolean(modelRequest || pending);
     provider.disabled = !loaded || Boolean(pending);
+    manageModels.disabled = !loaded || Boolean(modelRequest || pending);
     effort.disabled = !loaded || !provider.value || Boolean(pending);
     send.disabled = !provider.value || Boolean(pending);
     input.disabled = !provider.value;
@@ -112,7 +172,7 @@ export function createChat({ request, dates, onOpenNote }) {
         link.addEventListener('click', async () => {
           link.disabled = true;
           try {
-            await onOpenNote(source.id);
+            await onOpenNote(source.id, link);
           } catch (failure) {
             if (failure.name !== 'AbortError') error.textContent = failure.message;
           } finally {
@@ -137,6 +197,9 @@ export function createChat({ request, dates, onOpenNote }) {
     if (loaded || modelRequest) return;
     const controller = new AbortController();
     modelRequest = controller;
+    updateControls();
+    planUsage.hidden = true;
+    renderPlanUsage();
     retry.hidden = true;
     providerStatus.textContent = '';
     try {
@@ -156,6 +219,9 @@ export function createChat({ request, dates, onOpenNote }) {
         (await request(path, opts)).json()));
       if (modelRequest !== controller) return;
       planSettings.hidden = !plan.enabled;
+      planUsage.hidden = !plan.connected;
+      renderPlanUsage();
+      planSummary.textContent = plan.connected ? 'ChatGPT conectado' : 'Conectar ChatGPT';
       planAccount.textContent = plan.connected
         ? `Conta ChatGPT conectada${plan.account ? ' · ' + plan.account : ''}`
         : 'Autorize o Sherlock a usar os modelos e a franquia da sua assinatura.';
@@ -164,30 +230,33 @@ export function createChat({ request, dates, onOpenNote }) {
       planSwitch.hidden = !plan.registered || plan.connected;
       if (plan.connected) {
         try {
-          const models = await (await request('/chat/plan/models', opts)).json();
+          const response = await request('/chat/plan/models', opts);
+          const models = await response.json();
+          if (modelRequest !== controller) return;
+          renderPlanUsage(response.headers);
           options.unshift(...models);
           if (!models.length) planMessage ||= 'Sua conta não retornou modelos disponíveis para o Sherlock.';
         } catch (failure) { planMessage ||= failure.message; }
       }
       if (modelRequest !== controller) return;
-      provider.replaceChildren(...options.map(({ id, label, model }) => new Option(`${label} · ${model}`, id)));
+      catalog = options;
+      let placeholder;
       if (!options.length) {
-        provider.add(new Option('Nenhum modelo configurado', ''));
+        placeholder = 'Nenhum modelo configurado';
         providerStatus.textContent = plan.enabled
           ? 'Conecte seu plano ChatGPT ou configure uma chave de API no servidor.'
           : 'Configure OPENAI_API_KEY ou ANTHROPIC_API_KEY no servidor para ativar o chat.';
       }
       if (planMessage) {
         providerStatus.textContent = planMessage;
-        if (options.length) {
-          provider.prepend(new Option('Escolha como usar a IA', ''));
-          provider.value = '';
-        }
+        if (options.length) placeholder = 'Escolha como usar a IA';
       }
+      renderProviders({ selected: '', placeholder });
       retry.hidden = Boolean(options.length) && !planMessage;
       loaded = Boolean(options.length);
     } catch (failure) {
       if (modelRequest !== controller) return;
+      catalog = [];
       provider.replaceChildren(new Option('Modelos indisponíveis', ''));
       providerStatus.textContent = failure.message;
       retry.hidden = false;
@@ -205,7 +274,14 @@ export function createChat({ request, dates, onOpenNote }) {
     modelRequest?.abort();
     modelRequest = undefined;
     loaded = false;
+    catalog = [];
+    modelsList.replaceChildren();
+    modelsError.textContent = '';
+    planUsage.hidden = true;
+    planUsage.textContent = '';
+    byId('plan-usage-link').hidden = true;
     planSettings.hidden = true;
+    planSettings.open = false;
     planAccount.textContent = '';
     provider.replaceChildren(new Option('Carregando modelos…', ''));
     providerStatus.textContent = '';
@@ -219,6 +295,7 @@ export function createChat({ request, dates, onOpenNote }) {
     if (!content || !provider.value || pending) return;
 
     const user = { role: 'user', content };
+    const usesPlan = provider.value.startsWith('chatgpt:');
     const controller = new AbortController();
     pending = controller;
     const item = renderMessage(user.role, content);
@@ -236,11 +313,13 @@ export function createChat({ request, dates, onOpenNote }) {
       });
       const { answer, sources } = await response.json();
       if (pending !== controller) return;
+      if (usesPlan) renderPlanUsage(response.headers);
       renderMessage('assistant', answer, sources);
       history = [...history, user, { role: 'assistant', content: answer.slice(0, 8000) }].slice(-12);
       status.textContent = 'Resposta recebida.';
     } catch (failure) {
       if (pending !== controller) return;
+      if (usesPlan && failure.headers) renderPlanUsage(failure.headers);
       item.remove();
       empty.hidden = Boolean(history.length);
       if (!input.value) input.value = content;
@@ -255,6 +334,57 @@ export function createChat({ request, dates, onOpenNote }) {
   });
 
   provider.addEventListener('change', updateControls);
+  manageModels.addEventListener('click', () => {
+    const visible = new Set(visibleModels().map(modelKey));
+    modelsList.replaceChildren(...catalog.map((model) => {
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'model';
+      checkbox.value = modelKey(model);
+      checkbox.checked = visible.has(checkbox.value);
+      label.append(checkbox, modelLabel(model));
+      return label;
+    }));
+    modelsError.textContent = '';
+    modelsDialog.showModal();
+  });
+  byId('chat-models-cancel').addEventListener('click', () => modelsDialog.close());
+  modelsForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const chosen = new Set(new FormData(modelsForm).getAll('model'));
+    if (!chosen.size) {
+      modelsError.textContent = 'Selecione pelo menos um modelo.';
+      return;
+    }
+    for (const model of catalog) {
+      const key = modelKey(model);
+      if (chosen.has(key)) hiddenModels.delete(key);
+      else hiddenModels.add(key);
+    }
+    try {
+      window.localStorage.setItem(preferenceKey, JSON.stringify([...hiddenModels]));
+    } catch {
+      // Keep the selection for the current tab.
+    }
+    renderProviders();
+    updateControls();
+    modelsDialog.close();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !window.matchMedia('(pointer: fine)').matches) return;
+    event.preventDefault();
+    if (!send.disabled && input.value.trim()) form.requestSubmit(send);
+  });
+  document.addEventListener('click', (event) => {
+    if (planSettings.open && !planSettings.contains(event.target)) planSettings.open = false;
+  });
+  planSettings.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !planSettings.open) return;
+    event.stopPropagation();
+    planSettings.open = false;
+    planSummary.focus();
+  });
   for (const button of [planLogin, planSwitch]) button.addEventListener('click', async () => {
     button.disabled = true;
     try {

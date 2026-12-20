@@ -37,7 +37,7 @@ Use **Raciocínio** para escolher **Baixo**, **Médio** ou **Alto** para a próx
 
 ### Usar o plano ChatGPT
 
-Abra **Chat → Continuar com ChatGPT** e autorize o uso do plano. Na volta, **Modelo de IA** lista os modelos que sua conta disponibiliza ao Sherlock. Escolha uma opção **Plano ChatGPT** para usar a franquia da assinatura. A autorização fica associada ao dispositivo do painel. **Desconectar ChatGPT** remove essa conexão. As opções **OpenAI** e **Claude** usam as chaves de API do servidor.
+Abra **Chat → Conectar ChatGPT → Continuar com ChatGPT** e autorize o uso do plano. Na volta, **Modelo de IA** lista os modelos que sua conta disponibiliza ao Sherlock. Escolha uma opção **Plano ChatGPT** para usar a franquia da assinatura. A autorização fica associada ao dispositivo do painel. **Desconectar ChatGPT** remove essa conexão. As opções **OpenAI** e **Claude** usam as chaves de API do servidor.
 
 Na instalação local, o retorno da autorização usa `http://127.0.0.1:8787/auth/chatgpt/callback` (ou a porta configurada). Abra o chat no computador que executa o servidor. Use uma janela normal do navegador para manter sua sessão após fechar o aplicativo. [Integração local que usa o plano ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
 
@@ -53,7 +53,7 @@ Para habilitar em um domínio HTTPS hospedado, o operador precisa de um cliente 
    | Claude | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | `SHERLOCK_ANTHROPIC_MODEL` |
 
 2. Reinicie o serviço. Acesse `/chat` no domínio do Sherlock ([chat local](http://127.0.0.1:8787/chat)) e entre com a chave de administração. Em **Modelo de IA**, escolha um dos modelos disponíveis. Digite “Quais projetos estão registrados na minha base?” e clique em **Enviar**.
-3. Quando houver resultados da base, expanda a contagem de notas consultadas abaixo da resposta. Cada item mostra o título, a fonte informada e a data de atualização. Clique no título para abrir a nota no editor.
+3. Quando houver resultados da base, expanda a contagem de notas consultadas abaixo da resposta. Cada item mostra o título, a fonte informada e a data de atualização. Clique no título para ler a nota e use **Voltar à conversa** para retomar o chat.
 4. Para ampliar a conversa, clique em **Tela cheia**. Volte pelo botão **Sair da tela cheia** ou pela tecla `Esc`. As mensagens e o rascunho são preservados ao alternar a visualização.
 
 Se o seletor mostrar **Nenhum modelo configurado**, confira a chave do provedor no ambiente do servidor, reinicie o serviço e clique em **Recarregar modelos**.

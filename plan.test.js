@@ -51,7 +51,12 @@ test('conecta o plano por dispositivo, consulta o catálogo e responde com o MCP
           }
           assert.equal(url, 'https://api.openai.com/v1/models');
           assert.equal(options.headers.Authorization, 'Bearer demo-renovado');
-          return Response.json({ models: [{ visibility: 'list', slug: 'modelo', display_name: 'Modelo autorizado' }] });
+          return Response.json({ models: [{ visibility: 'list', slug: 'modelo', display_name: 'Modelo autorizado' }] }, {
+            headers: {
+              'x-codex-primary-window-minutes': '300',
+              'x-codex-primary-used-percent': '12.5',
+            },
+          });
         },
       },
       fetchModel: async (_url, { body, headers }) => {
@@ -65,7 +70,15 @@ test('conecta o plano por dispositivo, consulta o catálogo e responde com o MCP
         assert.ok(!('max_output_tokens' in params));
         if (rounds) assert.equal(JSON.parse(params.input.at(-1).output)[0].title, 'Teste');
         const event = { type: 'response.completed', response: { status: 'completed', output: responses[rounds++] } };
-        return new Response('data: ' + JSON.stringify(event) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+        return new Response('data: ' + JSON.stringify(event) + '\n\n', {
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'x-codex-primary-window-minutes': '10080',
+            'x-codex-primary-used-percent': '31',
+            'x-codex-secondary-window-minutes': '300',
+            'x-codex-secondary-used-percent': '100',
+          },
+        });
       },
     }));
     async function login() {
@@ -90,9 +103,14 @@ test('conecta o plano por dispositivo, consulta o catálogo e responde com o MCP
     assert.equal((await call('/plan/finish', 'POST', { state, ticket })).status, 204);
     const other = await login();
     assert.equal((await (await call('/plan', 'GET', undefined, other)).json()).connected, false);
-    assert.deepEqual(await (await call('/plan/models')).json(), [{ id: 'chatgpt:modelo', label: 'Plano ChatGPT', model: 'Modelo autorizado' }]);
+    const models = await call('/plan/models');
+    assert.equal(models.headers.get('x-sherlock-plan-remaining-5h'), '87.5');
+    assert.equal(models.headers.get('x-sherlock-plan-remaining-weekly'), null);
+    assert.deepEqual(await models.json(), [{ id: 'chatgpt:modelo', label: 'Plano ChatGPT', model: 'Modelo autorizado' }]);
     const result = await call('', 'POST', { provider: 'chatgpt:modelo', effort: 'high', messages: [{ role: 'user', content: 'Quais projetos usam Python?' }] });
     assert.equal(result.status, 200);
+    assert.equal(result.headers.get('x-sherlock-plan-remaining-5h'), '0');
+    assert.equal(result.headers.get('x-sherlock-plan-remaining-weekly'), '69');
     assert.equal((await result.json()).sources[0].title, 'Teste');
     assert.equal((await call('/plan', 'DELETE')).status, 204);
     assert.ok(revoked);

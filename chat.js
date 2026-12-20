@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { PlanError } from './plan.js';
+import { forwardPlanLimits, PlanError } from './plan.js';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 
@@ -26,7 +26,7 @@ class ChatError extends Error {
   }
 }
 
-async function post(fetchModel, url, headers, body, signal) {
+async function post(fetchModel, url, headers, body, signal, onHeaders) {
   const response = await fetchModel(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -34,6 +34,7 @@ async function post(fetchModel, url, headers, body, signal) {
     redirect: 'error',
     signal,
   });
+  onHeaders?.(response.headers);
   if (response.status === 400 && (body.reasoning || body.output_config)) {
     const { error } = await response.json().catch(() => ({})) ?? {};
     if (typeof error?.param === 'string' && /^(reasoning|output_config)(\.|$)/.test(error.param)) {
@@ -75,7 +76,7 @@ async function post(fetchModel, url, headers, body, signal) {
   throw new ChatError(502, 'O ChatGPT encerrou a resposta antes de concluí-la.');
 }
 
-function openai({ key, model, plan = false }, fetchModel) {
+function openai({ key, model, plan = false, onHeaders }, fetchModel) {
   return {
     id: 'openai', label: 'OpenAI', model,
     async complete({ history, instructions, tools, effort, signal }) {
@@ -93,7 +94,7 @@ function openai({ key, model, plan = false }, fetchModel) {
         parallel_tool_calls: false,
         ...(effort ? { reasoning: { effort } } : {}),
         ...(plan ? { stream: true } : { max_output_tokens: maxOutputTokens }),
-      }, signal);
+      }, signal, onHeaders);
       if (status !== 'completed' || !Array.isArray(output)) {
         throw new ChatError(502, 'A OpenAI retornou uma resposta incompleta.');
       }
@@ -220,7 +221,10 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
     res.once('close', () => disconnect.abort());
     try {
       const provider = id.startsWith('chatgpt:')
-        ? openai({ key: await plan.token(res), model: id.slice(8), plan: true }, fetchModel)
+        ? openai({
+          key: await plan.token(res), model: id.slice(8), plan: true,
+          onHeaders: (headers) => forwardPlanLimits(headers, res),
+        }, fetchModel)
         : providers.find((item) => item.id === id);
       if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
       const result = await answer(createMemoryServer(), provider, messages, effort, signal);

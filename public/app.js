@@ -6,6 +6,13 @@ const login = byId('login');
 const loginForm = byId('login-form');
 const workspace = byId('workspace');
 const form = byId('note-form');
+const searchForm = byId('search-form');
+const editor = byId('editor');
+const reader = byId('reader');
+const readerTitle = byId('reader-title');
+const memoryView = byId('memory-view');
+const backButton = byId('back-to-results');
+const narrowLayout = window.matchMedia('(max-width: 740px)');
 const results = byId('results');
 const resultStatus = byId('result-status');
 const more = byId('more');
@@ -19,6 +26,12 @@ const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
 let generation = 0;
 let selected;
 let offset = 0;
+let search = { query: '', category: '' };
+let editorNote;
+let editorBusy = false;
+let returnTarget;
+let sourceLink;
+let listScroll = 0;
 let resultRequest = 0;
 let editRequest = 0;
 let noticeTimer;
@@ -33,7 +46,7 @@ async function request(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401 && !workspace.hidden) lock();
     const { error } = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(error || 'O serviço está indisponível.'), { status: response.status });
+    throw Object.assign(new Error(error || 'O serviço está indisponível.'), { status: response.status, headers: response.headers });
   }
   return response;
 }
@@ -45,12 +58,52 @@ function showNotice(message) {
   noticeTimer = window.setTimeout(() => { notice.hidden = true; }, 5500);
 }
 
-function resetEditor() {
-  editRequest += 1;
-  selected = undefined;
+function renderNote(note) {
+  selected = note;
+  reader.hidden = !note;
+  readerTitle.textContent = note?.title ?? '';
+  byId('reader-category').textContent = note ? labels[note.category] : '';
+  byId('reader-date').textContent = note ? `Atualizada em ${dates.format(new Date(note.updatedAt))}` : '';
+  byId('reader-body').textContent = note?.body ?? '';
+  const source = byId('reader-source');
+  source.hidden = !note?.source;
+  source.querySelector('dd').textContent = note?.source ?? '';
+  for (const button of results.querySelectorAll('button')) {
+    if (Number(button.dataset.id) === note?.id) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function setReading(active, fromChat = false) {
+  memoryView.classList.toggle('reading', active);
+  memoryView.classList.toggle('reading-source', fromChat);
+  backButton.textContent = fromChat ? '← Voltar à conversa' : '← Voltar aos resultados';
+}
+
+function showNote(note, trigger, fromChat = false) {
+  listScroll = window.scrollY;
+  returnTarget = trigger;
+  if (fromChat) sourceLink = trigger;
+  renderNote(note);
+  setReading(true, fromChat);
+  readerTitle.focus({ preventScroll: true });
+  if (fromChat || narrowLayout.matches) window.scrollTo(0, 0);
+  else if (readerTitle.getBoundingClientRect().top < 0) reader.scrollIntoView();
+}
+
+function showEditor(note) {
+  editorNote = note;
   form.reset();
-  byId('editor-heading').textContent = 'Nova nota';
-  byId('delete').hidden = true;
+  byId('editor-heading').textContent = note ? 'Editar nota' : 'Nova nota';
+  byId('editor-error').textContent = '';
+  byId('delete').hidden = !note;
+  if (note) {
+    byId('note-title').value = note.title;
+    byId('note-category').value = note.category;
+    byId('note-body').value = note.body;
+    byId('note-source').value = note.source;
+  }
+  editor.showModal();
 }
 
 function lock() {
@@ -58,10 +111,20 @@ function lock() {
   generation++;
   devices.clear();
   resultRequest += 1;
-  resetEditor();
+  editRequest += 1;
+  if (editor.open) editor.close();
+  form.reset();
+  editorNote = undefined;
+  returnTarget = undefined;
+  sourceLink = undefined;
+  setReading(false);
+  renderNote();
   results.replaceChildren();
   resultStatus.textContent = '';
-  byId('search-form').reset();
+  searchForm.reset();
+  search = { query: '', category: '' };
+  more.hidden = true;
+  byId('workspace-nav').hidden = true;
   byId('actions').hidden = true;
   notice.hidden = true;
   workspace.hidden = true;
@@ -69,46 +132,70 @@ function lock() {
   byId('key').focus();
 }
 
-async function openNote(id) {
+async function fetchNote(id, isCurrent = () => true) {
   const current = ++editRequest;
   const response = await request(`/notes/${id}`);
   const note = await response.json();
-  if (current !== editRequest) return false;
-  selected = note;
-  byId('editor-heading').textContent = 'Editar nota';
-  byId('note-title').value = note.title;
-  byId('note-category').value = note.category;
-  byId('note-body').value = note.body;
-  byId('note-source').value = note.source;
-  byId('delete').hidden = false;
-  return true;
+  if (current === editRequest && isCurrent()) return note;
 }
 
-function displayResults(notes) {
+const normalize = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const wordPattern = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
+
+function appendHighlighted(element, text, terms) {
+  let cursor = 0;
+  for (const match of text.matchAll(wordPattern)) {
+    if (!terms.has(normalize(match[0]))) continue;
+    const mark = document.createElement('mark');
+    mark.textContent = match[0];
+    element.append(text.slice(cursor, match.index), mark);
+    cursor = match.index + match[0].length;
+  }
+  element.append(text.slice(cursor));
+}
+
+function preview(text, terms) {
+  const content = text.replace(/\s+/gu, ' ');
+  const match = [...content.matchAll(wordPattern)].find(([word]) => terms.has(normalize(word)));
+  const start = Math.max(0, (match?.index ?? 0) - 30);
+  const end = start + 190;
+  return (start ? '…' : '') + content.slice(start, end).trim() + (end < content.length ? '…' : '');
+}
+
+function displayResults(notes, query) {
+  const terms = new Set(normalize(query).match(wordPattern) ?? []);
   for (const note of notes) {
     const entry = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = note.title;
+    button.dataset.id = note.id;
     button.addEventListener('click', () => run(button, async () => {
-      if (await openNote(note.id)) byId('note-title').focus();
+      const noteToRead = await fetchNote(note.id, () => button.isConnected && !memoryView.hidden);
+      if (noteToRead) showNote(noteToRead, button);
     }));
-    const metadata = document.createElement('p');
-    metadata.textContent = [labels[note.category], dates.format(new Date(note.updatedAt)), note.source].filter(Boolean).join(' · ');
-    entry.append(button, metadata);
+    const category = document.createElement('span');
+    category.className = 'note-category';
+    category.textContent = labels[note.category];
+    const title = document.createElement('strong');
+    appendHighlighted(title, note.title, terms);
+    const metadata = document.createElement('span');
+    metadata.className = 'result-date';
+    metadata.textContent = dates.format(new Date(note.updatedAt));
+    button.append(category, title, metadata);
     if (note.excerpt) {
-      const excerpt = document.createElement('p');
-      excerpt.textContent = note.excerpt.length > 420 ? `${note.excerpt.slice(0, 420)}…` : note.excerpt;
-      entry.append(excerpt);
+      const excerpt = document.createElement('span');
+      excerpt.className = 'result-preview';
+      appendHighlighted(excerpt, preview(note.excerpt, terms), terms);
+      button.append(excerpt);
     }
+    entry.append(button);
     results.append(entry);
   }
 }
 
-async function refresh(append = false) {
+async function refresh(append = false, criteria = search) {
   const current = ++resultRequest;
-  const query = byId('query').value.trim();
-  const category = byId('filter').value;
+  const { query, category } = criteria;
   const params = new URLSearchParams();
   if (category) params.set('category', category);
   if (append && !query) params.set('offset', String(offset));
@@ -122,16 +209,39 @@ async function refresh(append = false) {
   const notes = await response.json();
   if (current !== resultRequest) return;
 
+  search = criteria;
   if (!append) {
     offset = 0;
     results.replaceChildren();
   }
-  displayResults(notes);
+  displayResults(notes, query);
   offset += notes.length;
   more.hidden = Boolean(query) || notes.length < 50;
-  resultStatus.textContent = notes.length
-    ? `${offset} ${query ? 'trecho(s)' : 'nota(s)'}`
-    : query ? 'Nenhum trecho encontrado.' : append ? 'Fim da lista.' : 'Nenhuma nota nesta categoria.';
+  const unit = query ? 'trecho' : 'nota';
+  resultStatus.textContent = offset
+    ? `${offset} ${unit}${offset === 1 ? '' : 's'}`
+    : query ? 'Nenhum trecho encontrado.' : 'Nenhuma nota nesta categoria.';
+  if (selected && (memoryView.classList.contains('reading') || notes.some((note) => note.id === selected.id) || append)) {
+    renderNote(selected);
+  } else if (!append) {
+    renderNote();
+    if (notes.length) {
+      try {
+        const first = await fetchNote(notes[0].id, () => current === resultRequest);
+        if (first) renderNote(first);
+      } catch (error) {
+        if (error.name !== 'AbortError' && current === resultRequest) showNotice(error.message);
+      }
+    }
+  }
+}
+
+function applySearch() {
+  setReading(false);
+  return refresh(false, {
+    query: byId('query').value.trim(),
+    category: searchForm.elements.category.value,
+  });
 }
 
 async function run(button, work, onError = (error) => showNotice(error.message)) {
@@ -149,6 +259,7 @@ function openWorkspace() {
   login.hidden = true;
   workspace.hidden = false;
   byId('actions').hidden = false;
+  byId('workspace-nav').hidden = false;
   renderRoute();
 }
 
@@ -167,16 +278,33 @@ loginForm.addEventListener('submit', (event) => {
   });
 });
 
-byId('search-form').addEventListener('submit', (event) => {
+searchForm.addEventListener('submit', (event) => {
   event.preventDefault();
-  void run(event.submitter, () => refresh());
+  void run(event.submitter, applySearch);
 });
-byId('filter').addEventListener('change', () => void run(byId('filter'), () => refresh()));
+searchForm.addEventListener('change', (event) => {
+  if (event.target.name === 'category') void applySearch().catch((error) => {
+    if (error.name !== 'AbortError') showNotice(error.message);
+  });
+});
 more.addEventListener('click', () => void run(more, () => refresh(true)));
-byId('new').addEventListener('click', () => {
-  resetEditor();
-  byId('note-title').focus();
+byId('new').addEventListener('click', () => showEditor());
+byId('edit').addEventListener('click', () => showEditor(selected));
+byId('cancel-edit').addEventListener('click', () => editor.close());
+editor.addEventListener('cancel', (event) => {
+  if (editorBusy) event.preventDefault();
 });
+backButton.addEventListener('click', () => {
+  if (memoryView.classList.contains('reading-source')) {
+    history.back();
+    return;
+  }
+  setReading(false);
+  const button = returnTarget?.isConnected ? returnTarget : results.querySelector('[aria-current="true"]');
+  (button ?? byId('query')).focus({ preventScroll: true });
+  window.scrollTo(0, listScroll);
+});
+
 byId('lock').addEventListener('click', (event) => {
   void run(event.currentTarget, async () => {
     await request('/session', { method: 'DELETE' });
@@ -184,10 +312,28 @@ byId('lock').addEventListener('click', (event) => {
   });
 });
 
+async function changeNote(work) {
+  if (editorBusy) return;
+  editorBusy = true;
+  const controls = form.querySelectorAll('input, textarea, select, button');
+  for (const control of controls) control.disabled = true;
+  byId('editor-error').textContent = '';
+  try {
+    await work();
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      if (editor.open) byId('editor-error').textContent = error.message;
+      else showNotice(error.message);
+    }
+  } finally {
+    editorBusy = false;
+    for (const control of controls) control.disabled = false;
+  }
+}
+
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  const editing = selected;
-  const current = editRequest;
+  const editing = editorNote;
   const payload = {
     title: byId('note-title').value,
     category: byId('note-category').value,
@@ -195,33 +341,45 @@ form.addEventListener('submit', (event) => {
     source: byId('note-source').value,
     version: editing?.version,
   };
-  void run(event.submitter, async () => {
+  void changeNote(async () => {
     const response = await request(editing ? `/notes/${editing.id}` : '/notes', {
       method: editing ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const saved = await response.json();
-    if (current === editRequest) {
-      if (editing) selected = saved;
-      else resetEditor();
+    if (!editor.open) return;
+    ++editRequest;
+    editor.close();
+    if (editing) {
+      renderNote(saved);
+      readerTitle.focus({ preventScroll: true });
+    } else {
+      showNote(saved, byId('new'));
     }
     showNotice('Nota salva.');
     await refresh();
   });
 });
 
-byId('delete').addEventListener('click', (event) => {
-  const note = selected;
+byId('delete').addEventListener('click', () => {
+  const note = editorNote;
   if (!note || !window.confirm(`Excluir “${note.title}” da base?`)) return;
-  const current = editRequest;
-  void run(event.currentTarget, async () => {
+  void changeNote(async () => {
     await request(`/notes/${note.id}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ version: note.version }),
     });
-    if (current === editRequest) resetEditor();
+    if (!editor.open) return;
+    ++editRequest;
+    editor.close();
+    renderNote();
+    if (memoryView.classList.contains('reading-source')) history.back();
+    else {
+      setReading(false);
+      byId('query').focus();
+    }
     showNotice('Nota excluída.');
     await refresh();
   });
@@ -245,8 +403,9 @@ function renderRoute() {
   const active = showChat ? chatTab : showDevices ? devicesTab : memoryTab;
   document.title = 'Sherlock · ' + (active === memoryTab ? 'Memória pessoal' : active.textContent);
   if (!showChat) chat.restoreSize();
-  byId('memory-view').hidden = showChat || showDevices;
-  byId('chat-view').hidden = !showChat;
+  memoryView.hidden = showChat || showDevices;
+  byId('chat-panel').hidden = !showChat;
+  setReading(false);
   byId('devices-view').hidden = !showDevices;
   for (const tab of [memoryTab, chatTab, devicesTab]) {
     if (tab === active) tab.setAttribute('aria-current', 'page');
@@ -256,19 +415,21 @@ function renderRoute() {
   if (showDevices && !workspace.hidden) void devices.refresh();
 }
 
-function navigate(path) {
-  if (location.pathname !== path) history.pushState(null, '', path);
+function navigate(path, state = null) {
+  ++editRequest;
+  notice.hidden = true;
+  if (location.pathname !== path || history.state?.sourceId) history.pushState(state, '', path);
   renderRoute();
 }
 
 const chat = createChat({
   request,
   dates,
-  onOpenNote: async (id) => {
-    if (await openNote(id)) {
-      navigate('/');
-      byId('note-title').focus();
-    }
+  onOpenNote: async (id, link) => {
+    const note = await fetchNote(id, () => !byId('chat-panel').hidden && link.isConnected);
+    if (!note) return;
+    navigate('/', { sourceId: id });
+    showNote(note, link, true);
   },
 });
 const devices = createDevices({ request, lock });
@@ -279,7 +440,21 @@ for (const link of [memoryTab, chatTab, devicesTab]) {
     navigate(link.pathname);
   });
 }
-window.addEventListener('popstate', renderRoute);
+window.addEventListener('popstate', () => {
+  ++editRequest;
+  renderRoute();
+  if (sourceLink && !byId('chat-panel').hidden) {
+    sourceLink.focus({ preventScroll: true });
+  }
+  const sourceId = history.state?.sourceId;
+  if (sourceId && !workspace.hidden && !memoryView.hidden) {
+    void fetchNote(sourceId).then((note) => {
+      if (note) showNote(note, sourceLink, true);
+    }).catch((error) => {
+      if (error.name !== 'AbortError') showNotice(error.message);
+    });
+  }
+});
 renderRoute();
 
 // Revalidate a visible tab after a remote logout, including when returning to it.
