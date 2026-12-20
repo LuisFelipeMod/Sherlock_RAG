@@ -226,6 +226,8 @@ export function createApp(store, {
   });
   app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
   app.get(['/chat', '/dispositivos'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
+  const markdownBundle = fileURLToPath(import.meta.resolve('markdown-it/browser'));
+  app.get('/vendor/markdown-it.mjs', (_req, res) => res.sendFile(markdownBundle));
   // Keep model downloads and WebAssembly permissions confined to the speech worker.
   app.get(['/chat-transcribe.js', '/chat-synthesize.js'], (req, res) => {
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co");
