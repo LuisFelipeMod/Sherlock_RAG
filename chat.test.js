@@ -18,10 +18,25 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const request = JSON.parse(body);
     requests.push(request);
     const toolNames = request.tools.map(({ name }) => name);
-    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria']);
+    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo']);
     if (url === 'https://api.openai.com/v1/responses') {
       assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
       assert.equal(request.store, false);
+      if (request.input.at(-1).content === 'Otimize meu CV para esta vaga: Python obrigatório.') {
+        assert.match(request.instructions, /acione otimizar_curriculo/);
+        return Response.json({ status: 'completed', output: [
+          { type: 'function_call', call_id: 'call_cv', name: 'otimizar_curriculo',
+            arguments: '{"descricao_vaga":"Python obrigatório."}' },
+        ] });
+      }
+      if (request.input.at(-1).call_id === 'call_cv') {
+        const workflow = JSON.parse(request.input.at(-1).output);
+        assert.equal(workflow.status, 'vaga_disponivel');
+        assert.ok(workflow.etapas.some((step) => step.includes('nota estimada de ATS')));
+        return Response.json({ status: 'completed', output: [
+          { type: 'message', content: [{ type: 'output_text', text: 'Envie seu currículo base.' }] },
+        ] });
+      }
       if (request.input.at(-1).role === 'user') {
         return Response.json({ status: 'completed', output: [
           { type: 'reasoning', id: 'rs_1', encrypted_content: 'opaque' },
@@ -91,6 +106,9 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
       });
     }
     assert.equal(requests.length, 4);
+    const cv = await ask('openai', [{ role: 'user', content: 'Otimize meu CV para esta vaga: Python obrigatório.' }]);
+    assert.equal(cv.status, 200);
+    assert.deepEqual(await cv.json(), { answer: 'Envie seu currículo base.', sources: [] });
     for (const [code, expected] of [
       ['insufficient_quota', /cota está esgotada/],
       ['rate_limit_exceeded', /temporariamente/],

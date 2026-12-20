@@ -119,3 +119,9 @@ Para favorecer a busca automática, deixe esta instrução configurada uma vez n
 > Quando minha pergunta depender de meu perfil profissional, experiência ou projetos, consulte o conector Sherlock antes de responder. Cite a nota usada. Se não houver dados relevantes, diga isso.
 
 Teste em uma conversa nova com “Quais dos meus projetos usam Python?”. Confira o resultado contra as notas salvas. A ferramenta de busca funciona melhor com termos específicos. As ferramentas de listar e ler ajudam a recuperar a visão geral do perfil e detalhes completos.
+
+## Criar ou otimizar um currículo para uma vaga
+
+Peça “Adapte meu currículo para esta vaga” no chat do Sherlock ou em um cliente conectado ao MCP. Inclua a descrição completa da vaga e o CV base, se houver. Clientes com navegação podem usar o link da vaga. No chat do painel ou se o cliente não conseguir ler a página, cole a descrição completa.
+
+A ferramenta `otimizar_curriculo` valida a presença da descrição e entrega as regras de adaptação ao modelo da conversa. O modelo usa o currículo base e os fatos confirmados disponíveis para entregar o CV em Markdown, uma tabela de aderência, três perguntas de validação, uma nota estimada de ATS de 0 a 100 e sugestões de melhoria. A avaliação usa o CV final e a vaga. Chaves MCP de leitura também dão acesso à ferramenta.

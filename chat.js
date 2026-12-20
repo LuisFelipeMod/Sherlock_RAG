@@ -5,7 +5,7 @@ import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
 
 const turn = z.discriminatedUnion('role', [
-  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(4000) }),
+  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(12_000) }),
   z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(8000) }),
 ]);
 const chatInput = z.object({
@@ -88,7 +88,7 @@ function openai({ key, model, plan = false, onHeaders }, fetchModel) {
         model,
         instructions,
         input: history,
-        tools: plan ? [{ type: 'namespace', name: 'sherlock', description: 'Consultar notas no Sherlock MCP', tools: functions }] : functions,
+        tools: plan ? [{ type: 'namespace', name: 'sherlock', description: 'Ferramentas do Sherlock MCP', tools: functions }] : functions,
         store: false,
         include: ['reasoning.encrypted_content'],
         parallel_tool_calls: false,
@@ -165,7 +165,7 @@ async function callMemory(client, tools, call, sources, signal) {
   if (!result.isError) {
     const data = JSON.parse(content);
     for (const { id, title, source, updatedAt } of (Array.isArray(data) ? data : [data])) {
-      sources.set(id, { id, title, source, updatedAt });
+      if (Number.isInteger(id)) sources.set(id, { id, title, source, updatedAt });
     }
   }
   return { content, isError: Boolean(result.isError) };
@@ -184,6 +184,7 @@ async function answer(memoryServer, provider, messages, effort, signal) {
       'Você é o chat do Sherlock. Responda no idioma da pergunta.',
       client.getInstructions(),
       'Quando a pergunta depender da base, consulte as ferramentas neste turno. Se a busca não trouxer dados relevantes, informe isso. Nunca invente fontes.',
+      'Este chat não tem navegação. Se o usuário enviar apenas o link de uma vaga, peça que cole a descrição completa conforme a orientação da ferramenta.',
     ].join('\n');
     const history = [...messages];
     let remaining = maxToolCalls;

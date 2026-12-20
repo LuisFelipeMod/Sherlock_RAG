@@ -91,12 +91,31 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       assert.equal(client.getServerVersion()?.name, 'sherlock');
       assert.equal(client.getServerVersion()?.title, 'Sherlock');
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 3);
+      assert.equal(tools.length, 4);
       assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
       const result = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'logistica' } });
       assert.equal(JSON.parse(result.content[0].text)[0].id, note.id);
       const detail = await client.callTool({ name: 'ler_memoria', arguments: { id: note.id } });
       assert.equal(JSON.parse(detail.content[0].text).body, example.body);
+
+      const runCvTool = async (args) => {
+        const result = await client.callTool({ name: 'otimizar_curriculo', arguments: args });
+        assert.equal(result.isError ?? false, false);
+        return JSON.parse(result.content[0].text);
+      };
+      const missing = await runCvTool({});
+      assert.equal(missing.status, 'descricao_necessaria');
+      assert.match(missing.mensagem, /link da vaga ou a descrição completa/);
+      const linkOnly = await runCvTool({ link_vaga: 'https://vagas.example/backend' });
+      assert.equal(linkOnly.status, 'descricao_necessaria');
+      assert.match(linkOnly.mensagem, /peça ao usuário para colá-la/);
+      const description = 'Vaga Backend. Python obrigatório. Docker desejável.';
+      const ready = await runCvTool({ descricao_vaga: description });
+      assert.equal(ready.status, 'vaga_disponivel');
+      assert.equal(ready.vaga.descricao, description);
+      assert.match(ready.etapas.join('\n'), /Match \/ Parcial \/ Gap/);
+      assert.match(ready.etapas.join('\n'), /nota estimada de ATS de 0 a 100/);
+      assert.match(ready.etapas.join('\n'), /sugira melhorias específicas/);
 
       const newNote = { title: '  Registro de arquitetura  ', category: 'outro', body: 'Integração com Nebulosa.' };
       const createCall = { name: 'criar_memoria', arguments: newNote };
