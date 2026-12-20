@@ -319,7 +319,7 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
   registerTranscription(api, config.openai?.key, fetchModel);
   api.get('/chat/providers', (_req, res) => res.json(providers.map(({ id, label, model }) => ({ id, label, model }))));
   api.post('/chat', async (req, res) => {
-    const { provider: id, messages, effort } = chatInput.parse(req.body);
+    const { provider: id, ...prompt } = chatInput.parse(req.body);
     const disconnect = new AbortController();
     const timeout = AbortSignal.timeout(90_000);
     const signal = AbortSignal.any([disconnect.signal, timeout]);
@@ -332,7 +332,7 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
         }, fetchModel)
         : providers.find((item) => item.id === id);
       if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
-      const result = await answer(createMemoryServer(), provider, messages, effort, signal);
+      const result = await answer(createMemoryServer(), provider, prompt, signal);
       if (!res.destroyed) res.json(result);
     } catch (error) {
       if (res.destroyed) return;
