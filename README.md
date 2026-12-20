@@ -121,6 +121,19 @@ O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva p
 
 - **Codex**. Defina `RAG_CODEX_TOKEN` com sua chave do Codex no ambiente que inicia o aplicativo ou a CLI. Registre o servidor com `codex mcp add sherlock --url https://seu-dominio.up.railway.app/mcp --bearer-token-env-var RAG_CODEX_TOKEN`. Reabra o cliente e confira a lista de ferramentas. Para um teste no mesmo computador, substitua o domínio por `http://127.0.0.1:8787`. [Codex e MCP](https://learn.chatgpt.com/docs/extend/mcp)
 - **Claude**. Adicione um conector web personalizado pelo endereço MCP. Selecione **API key** e **Authorization: Bearer**, cole a chave do Claude e ative o conector na conversa. O servidor precisa ser acessível pela infraestrutura da Anthropic. [Conectores remotos do Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+- **Gemini CLI**. No arquivo `~/.gemini/settings.json`, acrescente o servidor abaixo a `mcpServers`, preservando as demais configurações. Substitua `SUA_CHAVE` por uma chave de leitura do Sherlock. O arquivo conterá a chave: proteja suas permissões e não o compartilhe. Para uma instalação local no mesmo computador, use `http://127.0.0.1:8787/mcp`. Reinicie a CLI e execute `/mcp list` para verificar a conexão. [MCP no Gemini CLI](https://geminicli.com/docs/tools/mcp-server/)
+
+  ```json
+  {
+    "mcpServers": {
+      "sherlock": {
+        "httpUrl": "https://seu-dominio.up.railway.app/mcp",
+        "headers": { "Authorization": "Bearer SUA_CHAVE" }
+      }
+    }
+  }
+  ```
+
 - **Grok**. Use **New Connector → Custom** na página de conectores. Informe o endereço e autentique com a chave do Grok quando essa opção estiver disponível na sua conta. No Grok Build, o cliente também aceita um cabeçalho `Authorization: Bearer`. [Conectores do Grok](https://docs.grok.com/grok/connectors) · [MCP no Grok Build](https://docs.grok.com/build/features/mcp-servers)
 - **Celular ou computador**. Abra `/chat` no navegador para conversar pelo painel. Para usar a base dentro de outro aplicativo, ative o conector nesse cliente, como no Claude para celular. [Conectores web e de desktop do Claude](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors)
 

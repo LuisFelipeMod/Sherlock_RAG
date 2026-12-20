@@ -32,6 +32,7 @@
           <li><a href="#mcp">Instalar o conector MCP</a></li>
           <li><a href="#codex">Codex</a></li>
           <li><a href="#claude">Claude</a></li>
+          <li><a href="#gemini">Gemini</a></li>
           <li><a href="#grok">Grok</a></li>
           <li><a href="#testar">Testar a conexão</a></li>
           <li><a href="#solucoes">Resolver problemas</a></li>
@@ -143,6 +144,17 @@ codex</code></pre>
           <p>Em uma conta de equipe, a configuração pode depender de quem administra o workspace. <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Conectores personalizados no Claude</a></p>
         </section>
 
+        <section class="card docs-section" id="gemini" aria-labelledby="gemini-heading">
+          <h2 id="gemini-heading">Conectar no Gemini</h2>
+          <h3>Gemini CLI</h3>
+          <p>No arquivo <code>~/.gemini/settings.json</code>, acrescente o servidor a <code>mcpServers</code>, preservando as demais configurações. Substitua <code>SUA_CHAVE</code> por uma chave de leitura. Proteja o arquivo, pois ele conterá a chave.</p>
+          <p id="credentials-login">Entre no painel para visualizar o exemplo de configuração.</p>
+          <div id="credentials" hidden>
+            <pre><code id="mcp-example"></code></pre>
+          </div>
+          <p>Reinicie o Gemini CLI e use <code>/mcp list</code> para conferir a conexão. Para a instalação local no mesmo computador, use <code>http://127.0.0.1:8787/mcp</code> e a chave local. <a href="https://geminicli.com/docs/tools/mcp-server/">MCP no Gemini CLI</a></p>
+        </section>
+
         <section class="card docs-section" id="grok" aria-labelledby="grok-heading">
           <h2 id="grok-heading">Conectar no Grok</h2>
           <ol>
@@ -175,5 +187,6 @@ codex</code></pre>
       </div>
     </div>
   </main>
+  <script src="/documentacao/credenciais.js" defer></script>
 </body>
 </html>
