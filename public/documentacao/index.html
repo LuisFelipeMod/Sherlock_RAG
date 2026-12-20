@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Aprenda a registrar memórias no Sherlock e a conectar sua base ao Codex, Claude e Grok pelo MCP.">
+  <meta name="description" content="Aprenda a registrar notas, consultar sua base no chat do Sherlock e conectar clientes externos pelo MCP.">
   <title>Documentação · Sherlock</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/documentacao/guia.css">
@@ -19,7 +19,7 @@
   <main class="docs">
     <header class="docs-intro">
       <h1>Documentação do Sherlock</h1>
-      <p>Registre o que você quer que suas IAs lembrem e conecte a mesma base ao Codex, Claude ou Grok.</p>
+      <p>Registre suas notas, consulte-as no chat do Sherlock ou conecte a mesma base ao Codex, Claude ou Grok.</p>
     </header>
 
     <div class="docs-layout">
@@ -27,6 +27,8 @@
         <p>Nesta página</p>
         <ul>
           <li><a href="#memorias">Registrar memórias</a></li>
+          <li><a href="#dispositivos">Sessões e dispositivos</a></li>
+          <li><a href="#chat">Conversar no painel</a></li>
           <li><a href="#mcp">Instalar o conector MCP</a></li>
           <li><a href="#codex">Codex</a></li>
           <li><a href="#claude">Claude</a></li>
@@ -61,6 +63,43 @@ npm start</code></pre>
           </div>
 
           <p>Use uma nota por assunto ou projeto. Se algo mudar, abra a nota, edite e salve. O Sherlock atualiza a busca na hora. Você também pode excluir a nota pelo painel ou baixar uma cópia das suas notas em <strong>Exportar</strong>.</p>
+        </section>
+
+        <section class="card docs-section" id="dispositivos" aria-labelledby="dispositivos-heading">
+          <h2 id="dispositivos-heading">Sessões e dispositivos</h2>
+          <p>O login vale por três meses a partir da entrada, inclusive após desligar o aparelho. Volte pelo mesmo navegador e perfil, com os cookies da instalação. Ao vencer o prazo, o painel pede a chave novamente.</p>
+          <ol>
+            <li>Abra <a href="/dispositivos">Dispositivos</a> para ver as sessões ativas. A lista mostra o navegador, o sistema, as datas de acesso e vencimento e os quatro caracteres finais da chave usada.</li>
+            <li>Localize a sessão que deseja encerrar e clique em <strong>Desconectar</strong>. A revogação vale apenas para aquele perfil de navegador, inclusive se outras sessões usarem a mesma chave.</li>
+            <li>Para encerrar a sessão que está usando, clique em <strong>Sair</strong>. Quem tiver a chave poderá entrar de novo.</li>
+          </ol>
+        </section>
+
+        <section class="card docs-section" id="chat" aria-labelledby="chat-heading">
+          <h2 id="chat-heading">Conversar no painel</h2>
+          <p>O <a href="/chat">chat do Sherlock</a> já vem conectado à base pelo MCP. A IA pode buscar trechos, listar notas e ler uma nota completa quando a pergunta depende do que você registrou.</p>
+          <ol>
+            <li>Abra <strong>Chat</strong> no painel ou acesse <code>/chat</code> diretamente. Se o painel pedir a chave de administração, use <code>RAG_ADMIN_TOKEN</code> da sua instalação.</li>
+            <li>Escolha o provedor em <strong>Modelo de IA</strong>. Se você salvou a nota de exemplo, pergunte “Que tecnologia usei nos lembretes do projeto Agenda de estudos?” e clique em <strong>Enviar</strong>.</li>
+            <li>Quando o Sherlock encontrar notas, expanda a contagem abaixo da resposta, como <strong>1 nota consultada</strong>. Confira a fonte e a data de atualização. Clique no título para abrir a nota no editor.</li>
+          </ol>
+          <p>Em <strong>Raciocínio</strong>, escolha <strong>Baixo</strong>, <strong>Médio</strong> ou <strong>Alto</strong> para a próxima mensagem. Use <strong>Padrão do modelo</strong> se quiser deixar a escolha com o provedor.</p>
+          <h3>Usar a tela inteira</h3>
+          <p>Clique em <strong>Tela cheia</strong> no canto superior direito da conversa. Clique em <strong>Sair da tela cheia</strong> ou pressione <kbd>Esc</kbd> para voltar. A conversa e o texto que você está digitando são preservados.</p>
+          <h3>Histórico da conversa</h3>
+          <p>A cada envio, o provedor escolhido recebe a pergunta, até seis trocas anteriores e os resultados das consultas que solicitar ao Sherlock. Para começar sem o contexto anterior, clique em <strong>Nova conversa</strong> antes de enviar a mensagem. Você pode alternar entre <strong>Chat</strong> e <strong>Minha base</strong> na mesma aba e continuar de onde parou. Recarregar a página limpa a conversa. O login continua válido até o vencimento da sessão ou até você se desconectar.</p>
+          <h3>Usar sua assinatura ChatGPT</h3>
+          <p>No computador que executa o Sherlock, clique em <strong>Continuar com ChatGPT</strong> e autorize o uso do plano. Ao voltar, escolha uma opção <strong>Plano ChatGPT</strong> no seletor. A lista vem da conta autorizada. Consulte a franquia em <strong>Ver uso do plano no ChatGPT</strong>. Para remover o vínculo deste dispositivo, clique em <strong>Desconectar ChatGPT</strong>.</p>
+          <p>Na versão hospedada, o botão depende de um cliente aprovado pela OpenAI para esse domínio e para o uso do plano. As opções <strong>OpenAI</strong> e <strong>Claude</strong> usam a chave de API configurada pelo administrador.</p>
+          <h3>Configurar os modelos no servidor</h3>
+          <p>Quem administra o Sherlock pode habilitar um ou ambos os provedores no arquivo <code>.env</code> local ou nas variáveis do serviço hospedado. As chaves de API ficam no servidor.</p>
+          <dl class="docs-settings">
+            <dt>OpenAI</dt>
+            <dd>Defina <code>OPENAI_API_KEY</code>. Para escolher outro modelo compatível com a Responses API e chamadas de função, defina <code>SHERLOCK_OPENAI_MODEL</code>.</dd>
+            <dt>Claude</dt>
+            <dd>Defina <code>ANTHROPIC_API_KEY</code>. Para escolher outro modelo Claude com suporte a ferramentas, defina <code>SHERLOCK_ANTHROPIC_MODEL</code>.</dd>
+          </dl>
+          <p>Reinicie o serviço após alterar as variáveis. Se o chat mostrar <strong>Nenhum modelo configurado</strong>, clique em <strong>Recarregar modelos</strong> após o reinício.</p>
         </section>
 
         <section class="card docs-section" id="mcp" aria-labelledby="mcp-heading">
@@ -125,12 +164,12 @@ codex</code></pre>
         <section class="card docs-section" id="solucoes" aria-labelledby="solucoes-heading">
           <h2 id="solucoes-heading">Resolver problemas</h2>
           <dl class="docs-settings">
-            <dt>A chave foi recusada</dt>
+            <dt>A chave de leitura do conector foi recusada</dt>
             <dd>Confira se copiou apenas um valor de <code>RAG_MCP_TOKENS</code>. No Codex, verifique se ele foi iniciado no terminal em que a variável foi exportada.</dd>
             <dt>O cliente não consegue se conectar</dt>
             <dd>Confira se o painel abre e se o conector usa <code>https://sherlock.modestolabs.com/mcp</code>. Se estiver testando localmente pelo Codex, mantenha o servidor local rodando.</dd>
             <dt>A IA não encontrou a nota</dt>
-            <dd>Confirme que a nota foi salva no painel da mesma instalação, ative o conector na conversa e tente o título ou uma palavra-chave exata.</dd>
+            <dd>Confirme que a nota foi salva no painel da mesma instalação e tente o título ou uma palavra-chave exata. Se estiver usando um cliente externo, confira também se o conector está ativo na conversa.</dd>
           </dl>
         </section>
       </div>

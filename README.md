@@ -1,15 +1,16 @@
 # Sherlock
 
-Sherlock reúne seu perfil profissional, projetos e outras notas em uma base única. Você administra os dados no navegador. Codex, Claude e Grok consultam a base pelo mesmo endereço MCP e usam os trechos recuperados para responder.
+Sherlock reúne seu perfil profissional, projetos e outras notas em uma base única. Você administra os dados no navegador. O chat do painel usa o Sherlock MCP para consultar suas notas. Codex, Claude e Grok também podem acessar a base diretamente pelo endereço MCP.
 
 ```mermaid
 flowchart LR
   U["Painel no celular ou computador"] --> S["Serviço privado"]
   C["Codex, Claude e Grok"] -->|MCP de leitura| S
   S --> B["SQLite em volume persistente"]
+  S -->|Chat em /chat| L["API da OpenAI ou da Anthropic"]
 ```
 
-A primeira versão busca palavras-chave em português e ignora diferenças de acentuação. Cada resultado inclui o título, a fonte informada e a data da última edição. A própria IA gera as respostas. A base dispensa uma chave de API de modelo e cobrança própria por embeddings. A conexão ainda precisa estar ativa no cliente, e a IA decide quando consultar com base no pedido e nas instruções.
+A primeira versão busca palavras-chave em português e ignora diferenças de acentuação. Cada resultado inclui o título, a fonte informada e a data da última edição. A IA escolhida gera as respostas e decide quando consultar a base. O painel de notas e o MCP funcionam sem chave de API de modelo.
 
 Com o serviço rodando, abra a opção **Documentação** no painel ou acesse o [guia local](http://127.0.0.1:8787/documentacao/) para ver o passo a passo com um exemplo de nota.
 
@@ -27,6 +28,47 @@ Com o serviço rodando, abra a opção **Documentação** no painel ou acesse o 
 3. Crie uma nota de perfil e uma por projeto. Busque uma tecnologia ou um nome para conferir o resultado.
 
 O banco local fica em `data/memoria.sqlite`. O arquivo `.env` e a pasta `data/` ficam fora do Git. O painel exporta as notas como JSON. Para cópia completa e restauração, use o arquivo SQLite com o serviço parado ou o backup do volume na hospedagem.
+
+## Conversar no painel
+
+Em `/chat`, o Sherlock já está conectado à sua base pelo MCP. O modelo escolhido pode buscar trechos, listar notas e ler uma nota completa para responder. O [guia do chat no painel](http://127.0.0.1:8787/documentacao/#chat) mostra como experimentar com uma nota de exemplo.
+
+Use **Raciocínio** para escolher **Baixo**, **Médio** ou **Alto** para a próxima mensagem. **Padrão do modelo** usa o nível escolhido pelo provedor. Os níveis disponíveis dependem do modelo.
+
+### Usar o plano ChatGPT
+
+Abra **Chat → Continuar com ChatGPT** e autorize o uso do plano. Na volta, **Modelo de IA** lista os modelos que sua conta disponibiliza ao Sherlock. Escolha uma opção **Plano ChatGPT** para usar a franquia da assinatura. A autorização fica associada ao dispositivo do painel. **Desconectar ChatGPT** remove essa conexão. As opções **OpenAI** e **Claude** usam as chaves de API do servidor.
+
+Na instalação local, o retorno da autorização usa `http://127.0.0.1:8787/auth/chatgpt/callback` (ou a porta configurada). Abra o chat no computador que executa o servidor. Use uma janela normal do navegador para manter sua sessão após fechar o aplicativo. [Integração local que usa o plano ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
+
+Para habilitar em um domínio HTTPS hospedado, o operador precisa de um cliente registrado e aprovado pela OpenAI para usar o plano via Responses. Registre o retorno exato `https://seu-dominio/auth/chatgpt/callback`, defina `CHATGPT_CLIENT_ID` e, para cliente confidencial com autenticação por formulário, `CHATGPT_CLIENT_SECRET`. Reinicie o servidor. O cadastro deve autorizar o escopo `chatgpt.tokens.use.direct`. O botão fica oculto na hospedagem até configurar o cliente. [Cadastro para hospedagem](https://openai.com/form/sign-in-with-chatgpt-interest/)
+
+### Usar uma chave de API
+
+1. Configure pelo menos um provedor no `.env` local ou nas variáveis do serviço no Railway.
+
+   | Provedor | Chave | Modelo padrão | Variável para trocar o modelo |
+   | --- | --- | --- | --- |
+   | OpenAI | `OPENAI_API_KEY` | `gpt-6.2-sol` | `SHERLOCK_OPENAI_MODEL` |
+   | Claude | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | `SHERLOCK_ANTHROPIC_MODEL` |
+
+2. Reinicie o serviço. Acesse `/chat` no domínio do Sherlock ([chat local](http://127.0.0.1:8787/chat)) e entre com a chave de administração. Em **Modelo de IA**, escolha um dos modelos disponíveis. Digite “Quais projetos estão registrados na minha base?” e clique em **Enviar**.
+3. Quando houver resultados da base, expanda a contagem de notas consultadas abaixo da resposta. Cada item mostra o título, a fonte informada e a data de atualização. Clique no título para abrir a nota no editor.
+4. Para ampliar a conversa, clique em **Tela cheia**. Volte pelo botão **Sair da tela cheia** ou pela tecla `Esc`. As mensagens e o rascunho são preservados ao alternar a visualização.
+
+Se o seletor mostrar **Nenhum modelo configurado**, confira a chave do provedor no ambiente do servidor, reinicie o serviço e clique em **Recarregar modelos**.
+
+O chat usa chaves de API da [OpenAI](https://developers.openai.com/api/docs/quickstart) e da [Anthropic](https://platform.claude.com/docs/en/api/overview), que ficam no servidor. Para usar um modelo específico do Codex, configure `SHERLOCK_OPENAI_MODEL` com um identificador disponível na sua conta que aceite a Responses API e chamadas de função. A integração do aplicativo Codex pelo endereço MCP continua disponível na seção **Conectar as IAs**.
+
+O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memória. Mesmo com o Sherlock rodando só em `127.0.0.1`, o provedor escolhido recebe a pergunta, até seis trocas anteriores e o resultado das ferramentas de leitura que solicitar. Ao enviar a primeira mensagem após trocar de provedor, o novo modelo recebe o histórico recente. Use **Nova conversa** para começar sem esse contexto. Ao navegar entre **Minha base** e **Chat** na mesma aba, você continua conectado. Recarregar a página limpa a conversa e preserva a autenticação enquanto a sessão estiver válida.
+
+## Sessões e dispositivos
+
+Ao entrar, o navegador recebe um cookie de sessão com vencimento fixo em três meses de calendário. No mesmo perfil de navegador, o login continua válido ao fechar o aplicativo ou desligar o dispositivo. A sessão fica registrada no SQLite da instalação. Limpar os cookies ou usar uma janela privada pode exigir uma nova entrada.
+
+Abra **Dispositivos** no painel ou acesse [a página local de dispositivos](http://127.0.0.1:8787/dispositivos). Cada linha corresponde a um perfil de navegador e mostra a chave de administração mascarada, a última atividade e o vencimento. **Desconectar** revoga aquela sessão imediatamente no servidor. O dispositivo volta à tela de entrada na próxima consulta. **Sair** revoga a sessão atual.
+
+Para distinguir acessos com chaves diferentes, mantenha a chave principal em `RAG_ADMIN_TOKEN` e, se necessário, cadastre outras em `RAG_ADMIN_TOKENS`, separadas por vírgula. Cada uma concede acesso administrativo completo. Reinicie o serviço após a alteração. Remover uma chave encerra as sessões associadas a ela. Os conectores MCP usam chaves de leitura separadas e fazem chamadas sem sessão de navegador.
 
 ## Alimentar o perfil e os projetos
 
@@ -67,7 +109,7 @@ O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva d
 - **Codex**. Defina `RAG_CODEX_TOKEN` com sua chave do Codex no ambiente que inicia o aplicativo ou a CLI. Registre o servidor com `codex mcp add sherlock --url https://seu-dominio.up.railway.app/mcp --bearer-token-env-var RAG_CODEX_TOKEN`. Reabra o cliente e confira a lista de ferramentas. Para um teste no mesmo computador, substitua o domínio por `http://127.0.0.1:8787`. [Codex e MCP](https://learn.chatgpt.com/docs/extend/mcp)
 - **Claude**. Adicione um conector web personalizado pelo endereço MCP. Selecione **API key** e **Authorization: Bearer**, cole a chave do Claude e ative o conector na conversa. O servidor precisa ser acessível pela infraestrutura da Anthropic. [Conectores remotos do Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 - **Grok**. Use **New Connector → Custom** na página de conectores. Informe o endereço e autentique com a chave do Grok quando essa opção estiver disponível na sua conta. No Grok Build, o cliente também aceita um cabeçalho `Authorization: Bearer`. [Conectores do Grok](https://docs.grok.com/grok/connectors) · [MCP no Grok Build](https://docs.grok.com/build/features/mcp-servers)
-- **Celular ou computador**. Abra o painel HTTPS no navegador. Para conversar com a base, use um cliente em que o conector esteja disponível e ativo, como o Claude no celular. [Conectores web e de desktop do Claude](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors)
+- **Celular ou computador**. Abra `/chat` no navegador para conversar pelo painel. Para usar a base dentro de outro aplicativo, ative o conector nesse cliente, como no Claude para celular. [Conectores web e de desktop do Claude](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors)
 
 Para favorecer a busca automática, deixe esta instrução configurada uma vez no cliente ou no projeto, se a interface permitir:
 
