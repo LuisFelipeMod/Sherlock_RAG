@@ -130,16 +130,18 @@ O Railway permite usar a base mesmo com o notebook desligado. O notebook antigo 
    | `RAG_DB` | `/var/data/memoria.sqlite` |
    | `RAG_ADMIN_TOKEN` | Chave do painel |
    | `RAG_MCP_TOKENS` | Chaves de leitura do MCP, separadas por vírgulas |
-   | `RAG_MCP_WRITE_TOKENS` | Chaves do MCP para leitura e criação de notas, separadas por vírgulas |
+   | `RAG_MCP_WRITE_TOKENS` | Chaves do MCP para leitura, criação e atualização de notas, separadas por vírgulas |
    | `PORT` | Use a porta fornecida pelo Railway |
 
 5. Abra o endereço HTTPS e salve uma nota de teste. Verifique a persistência após um redeploy e então importe seu material. Use um único servidor ativo como fonte da verdade. O serviço local e o remoto usam arquivos de banco distintos.
 
 ## Conectar as IAs
 
-O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva por cliente. Chaves em `RAG_MCP_TOKENS` dão acesso de leitura. Chaves em `RAG_MCP_WRITE_TOKENS` também habilitam a ferramenta `criar_memoria`. Configure uma chave distinta nessa variável no `.env` local ou no serviço hospedado, reinicie o Sherlock e use essa chave no cliente que poderá criar notas. Remova a chave da variável correspondente e reinicie o serviço para revogar o acesso.
+O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva por cliente. Chaves em `RAG_MCP_TOKENS` dão acesso de leitura. Chaves em `RAG_MCP_WRITE_TOKENS` também habilitam `criar_memoria` e `atualizar_memoria`. Cadastre a chave no servidor e use o mesmo valor na variável que o conector usa para autenticar, como `RAG_CODEX_WRITE_TOKEN` no Codex. Reinicie o serviço após alterar as chaves.
 
 `criar_memoria` recebe `title` (título), `category` (`perfil`, `projeto` ou `outro`), `body` (conteúdo) e, opcionalmente, `source` (fonte). A ferramenta retorna a nota salva com o ID. Ela fica disponível para busca e aparece no painel.
+
+`atualizar_memoria` recebe o `id` e a `version` retornados por `ler_memoria`, além de pelo menos um dos campos `title`, `category`, `body` ou `source`. Campos omitidos mantêm seus valores. A ferramenta retorna a nota salva com a nova versão. Em caso de conflito, leia a nota novamente antes de atualizar.
 
 - **Codex**. Defina `RAG_CODEX_TOKEN` com sua chave do Codex no ambiente que inicia o aplicativo ou a CLI. Registre o servidor com `codex mcp add sherlock --url https://seu-dominio.up.railway.app/mcp --bearer-token-env-var RAG_CODEX_TOKEN`. Reabra o cliente e confira a lista de ferramentas. Para um teste no mesmo computador, substitua o domínio por `http://127.0.0.1:8787`. [Codex e MCP](https://learn.chatgpt.com/docs/extend/mcp)
 - **Claude**. Adicione um conector web personalizado pelo endereço MCP. Selecione **API key** e **Authorization: Bearer**, cole a chave do Claude e ative o conector na conversa. O servidor precisa ser acessível pela infraestrutura da Anthropic. [Conectores remotos do Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)

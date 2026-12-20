@@ -139,6 +139,32 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       assert.deepEqual(await panelDetail.json(), saved);
       const indexed = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'Nebulosa' } });
       assert.equal(JSON.parse(indexed.content[0].text)[0].id, saved.id);
+
+      const updateCall = {
+        name: 'atualizar_memoria',
+        arguments: { id: note.id, version: note.version, body: 'Integração com TypeScript.' },
+      };
+      assert.equal((await client.callTool(updateCall)).isError, true);
+      assert.equal(availableTools.tools.find(({ name }) => name === updateCall.name)?.annotations.readOnlyHint, false);
+      const emptyUpdate = await writeClient.callTool({
+        ...updateCall, arguments: { id: note.id, version: note.version },
+      });
+      assert.equal(emptyUpdate.isError, true);
+      const updated = await writeClient.callTool(updateCall);
+      assert.equal(updated.isError ?? false, false);
+      const updatedNote = JSON.parse(updated.content[0].text);
+      assert.deepEqual(updatedNote, {
+        ...note, body: updateCall.arguments.body, version: note.version + 1, updatedAt: updatedNote.updatedAt,
+      });
+      const conflict = await writeClient.callTool({
+        ...updateCall, arguments: { ...updateCall.arguments, body: 'Edição desatualizada.' },
+      });
+      assert.equal(conflict.isError, true);
+      assert.match(JSON.parse(conflict.content[0].text).error, /A nota mudou/);
+      const updatedDetail = await fetch(`${base}/api/notes/${note.id}`, { headers: headers(adminToken) });
+      assert.deepEqual(await updatedDetail.json(), updatedNote);
+      const updatedIndex = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'TypeScript' } });
+      assert.equal(JSON.parse(updatedIndex.content[0].text)[0].id, note.id);
     } finally {
       await Promise.all([client.close(), writeClient.close()]);
     }
