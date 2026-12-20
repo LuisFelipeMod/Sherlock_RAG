@@ -71,6 +71,17 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     });
     assert.equal(response.status, 201);
     const note = await response.json();
+    const search = await fetch(`${base}/api/search`, {
+      method: 'POST',
+      headers: { ...headers(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'logística', category: 'projeto' }),
+    });
+    assert.equal(search.status, 200);
+    assert.equal((await search.json())[0].id, note.id);
+    const legacySearch = await fetch(`${base}/api/search`, { headers: headers(adminToken) });
+    assert.equal(legacySearch.status, 405);
+    assert.equal(legacySearch.headers.get('Allow'), 'POST');
+
     const client = new Client({ name: 'teste-mcp', version: '1.0.0' });
     try {
       const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: headers(mcpToken) } });
@@ -89,6 +100,48 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     }
     const exported = await fetch(`${base}/api/export`, { headers: headers(adminToken) });
     assert.equal((await exported.json()).notes.length, 1);
+  } finally {
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
+
+test('limita requisições por credencial e por IP na API e no MCP', async () => {
+  const [adminToken, firstMcpToken, secondMcpToken] = Array.from({ length: 3 }, () => randomBytes(32).toString('base64url'));
+  const store = openStore(':memory:');
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: [firstMcpToken, secondMcpToken], port,
+      requestsPerIp: 8, requestsPerCredential: 2,
+    }));
+    const request = (route, token) => fetch(`http://127.0.0.1:${port}${route}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+
+    assert.equal((await request('/api/notes')).status, 401);
+    for (let count = 0; count < 2; count++) {
+      assert.equal((await request('/api/notes', adminToken)).status, 200);
+    }
+    const limitedAdmin = await request('/api/notes', adminToken);
+    assert.equal(limitedAdmin.status, 429);
+    assert.ok(Number(limitedAdmin.headers.get('Retry-After')) > 0);
+
+    for (let count = 0; count < 2; count++) {
+      assert.equal((await request('/mcp', firstMcpToken)).status, 405);
+    }
+    const limitedMcp = await request('/mcp', firstMcpToken);
+    assert.equal(limitedMcp.status, 429);
+    assert.ok(Number(limitedMcp.headers.get('Retry-After')) > 0);
+    assert.equal((await request('/mcp', secondMcpToken)).status, 405);
+
+    const limitedIp = await request('/mcp');
+    assert.equal(limitedIp.status, 429);
+    assert.ok(Number(limitedIp.headers.get('Retry-After')) > 0);
+    assert.equal((await request('/healthz')).status, 200);
   } finally {
     if (http.listening) await new Promise((resolve) => http.close(resolve));
     store.close();

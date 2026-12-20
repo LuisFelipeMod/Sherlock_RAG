@@ -101,9 +101,14 @@ async function refresh(append = false) {
   const category = byId('filter').value;
   const params = new URLSearchParams();
   if (category) params.set('category', category);
-  if (query) params.set('query', query);
-  else if (append) params.set('offset', String(offset));
-  const response = await request(`${query ? '/search' : '/notes'}?${params}`);
+  if (append && !query) params.set('offset', String(offset));
+  const response = query
+    ? await request('/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, category: category || undefined }),
+    })
+    : await request(`/notes?${params}`);
   const notes = await response.json();
   if (current !== resultRequest) return;
 

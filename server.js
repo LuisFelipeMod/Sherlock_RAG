@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
@@ -58,18 +60,39 @@ function memoryServer(store) {
   return server;
 }
 
-function credentials(tokens) {
-  return (req, res, next) => {
-    const value = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
-    const candidate = Buffer.from(value);
-    const match = tokens.some((token) => candidate.length === token.length && timingSafeEqual(candidate, token));
-    if (match) return next();
-    res.set('WWW-Authenticate', 'Bearer realm="memoria-pessoal"');
-    return res.status(401).json({ error: 'Chave de acesso inválida ou ausente.' });
-  };
+const rateLimitOptions = {
+  windowMs: 60_000,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Muitas requisições. Aguarde e tente novamente.' },
+};
+
+function credentials(tokens, limit) {
+  const keys = tokens.map((token) => Buffer.from(token));
+  return [
+    (req, res, next) => {
+      const value = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
+      const candidate = Buffer.from(value);
+      const index = keys.findIndex((key) => candidate.length === key.length && timingSafeEqual(candidate, key));
+      if (index === -1) {
+        res.set('WWW-Authenticate', 'Bearer realm="memoria-pessoal"');
+        return res.status(401).json({ error: 'Chave de acesso inválida ou ausente.' });
+      }
+      res.locals.credentialIndex = index;
+      return next();
+    },
+    rateLimit({
+      ...rateLimitOptions,
+      limit,
+      keyGenerator: (_req, res) => String(res.locals.credentialIndex),
+    }),
+  ];
 }
 
-export function createApp(store, { adminToken, mcpTokens, publicOrigin, port }) {
+export function createApp(store, {
+  adminToken, mcpTokens, publicOrigin, port, useRailwayClientIp = false,
+  requestsPerIp = 240, requestsPerCredential = 120,
+}) {
   const tokens = [adminToken, ...mcpTokens];
   if (!mcpTokens.length || tokens.some((token) => !/^[A-Za-z0-9_-]{40,}$/.test(token ?? '')) ||
       new Set(tokens).size !== tokens.length) {
@@ -99,15 +122,26 @@ export function createApp(store, { adminToken, mcpTokens, publicOrigin, port }) 
     return next();
   });
 
+  app.use(['/api', '/mcp'], rateLimit({
+    ...rateLimitOptions,
+    limit: requestsPerIp,
+    keyGenerator: (req) => {
+      // Railway's public HTTPS edge replaces this header with the client address.
+      const railwayIp = useRailwayClientIp ? req.get('x-real-ip') : undefined;
+      return ipKeyGenerator(railwayIp && isIP(railwayIp) ? railwayIp : req.ip ?? 'unknown');
+    },
+  }));
+
   const json = express.json({ limit: '256kb' });
   const api = express.Router();
-  app.use('/api', credentials([Buffer.from(adminToken)]), json, api);
+  app.use('/api', credentials([adminToken], requestsPerCredential), json, api);
   api.get('/notes', (req, res) => res.json(store.list(listInput.parse(req.query))));
   api.get('/notes/:id', (req, res) => {
     const note = store.get(id.parse(req.params.id));
     return note ? res.json(note) : res.status(404).json({ error: 'Nota não encontrada.' });
   });
-  api.get('/search', (req, res) => res.json(store.search(searchInput.parse(req.query))));
+  api.post('/search', (req, res) => res.json(store.search(searchInput.parse(req.body))));
+  api.all('/search', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
   api.get('/export', (_req, res) => res.attachment('memoria-pessoal.json').json({ schemaVersion: 1, notes: store.export() }));
   api.post('/notes', (req, res) => res.status(201).json(store.save(noteInput.parse(req.body))));
   api.put('/notes/:id', (req, res) => {
@@ -121,7 +155,7 @@ export function createApp(store, { adminToken, mcpTokens, publicOrigin, port }) 
     return deleted ? res.sendStatus(204) : res.status(409).json({ error: 'A nota mudou. Abra a versão atual antes de excluir.' });
   });
 
-  app.use('/mcp', credentials(mcpTokens.map((token) => Buffer.from(token))));
+  app.use('/mcp', credentials(mcpTokens, requestsPerCredential));
   app.post('/mcp', json, async (req, res) => {
     const mcp = memoryServer(store);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -155,6 +189,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const app = createApp(store, {
     port,
     publicOrigin,
+    useRailwayClientIp: Boolean(publicOrigin && process.env.RAILWAY_SERVICE_ID),
     adminToken: process.env.RAG_ADMIN_TOKEN,
     mcpTokens: (process.env.RAG_MCP_TOKENS ?? '').split(',').map((token) => token.trim()).filter(Boolean),
   });
