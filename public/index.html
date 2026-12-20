@@ -23,10 +23,11 @@
   </header>
 
   <main>
-    <section id="login" class="card login" aria-labelledby="login-heading">
+    <section id="login" hidden class="card login" aria-labelledby="login-heading">
       <h1 id="login-heading">Sua base de conhecimento</h1>
       <p>Reúna seu perfil profissional e seus projetos em um lugar para consultar de qualquer dispositivo.</p>
       <form id="login-form">
+        <p>Este navegador ficará conectado por três meses.</p>
         <label for="key">Chave de administração</label>
         <input id="key" type="password" required autocomplete="current-password" spellcheck="false">
         <button class="primary" type="submit">Entrar</button>
@@ -35,58 +36,130 @@
     </section>
 
     <div id="workspace" hidden>
-      <div class="heading">
-        <div>
-          <h1>Minha base</h1>
-          <p>Perfil profissional, projetos e outras notas que suas IAs podem consultar.</p>
+      <nav class="workspace-nav" aria-label="Áreas do Sherlock">
+        <a id="memory-tab" href="/" aria-current="page">Minha base</a>
+        <a id="chat-tab" href="/chat">Chat</a>
+        <a id="devices-tab" href="/dispositivos">Dispositivos</a>
+      </nav>
+      <div id="memory-view">
+        <div class="heading">
+          <div>
+            <h1>Minha base</h1>
+            <p>Perfil profissional, projetos e outras notas que suas IAs podem consultar.</p>
+          </div>
+          <button class="primary" id="new" type="button">Nova nota</button>
         </div>
-        <button class="primary" id="new" type="button">Nova nota</button>
-      </div>
 
-      <div class="layout">
-        <section class="card library" aria-labelledby="library-heading">
-          <h2 id="library-heading">Notas</h2>
-          <form id="search-form">
-            <label for="query">Buscar na base</label>
-            <div class="search-row">
-              <input id="query" type="search" placeholder="Ex. Python, experiência, projeto" maxlength="300">
-              <button type="submit">Buscar</button>
-            </div>
-            <label for="filter">Categoria</label>
-            <select id="filter">
-              <option value="">Todas</option>
-              <option value="perfil">Perfil profissional</option>
-              <option value="projeto">Projetos</option>
-              <option value="outro">Outras notas</option>
-            </select>
-          </form>
-          <p id="result-status" class="muted" role="status"></p>
-          <ul id="results"></ul>
-          <button id="more" type="button" hidden>Mais notas</button>
-        </section>
+        <div class="layout">
+          <section class="card library" aria-labelledby="library-heading">
+            <h2 id="library-heading">Notas</h2>
+            <form id="search-form">
+              <label for="query">Buscar na base</label>
+              <div class="search-row">
+                <input id="query" type="search" placeholder="Ex. Python, experiência, projeto" maxlength="300">
+                <button type="submit">Buscar</button>
+              </div>
+              <label for="filter">Categoria</label>
+              <select id="filter">
+                <option value="">Todas</option>
+                <option value="perfil">Perfil profissional</option>
+                <option value="projeto">Projetos</option>
+                <option value="outro">Outras notas</option>
+              </select>
+            </form>
+            <p id="result-status" class="muted" role="status"></p>
+            <ul id="results"></ul>
+            <button id="more" type="button" hidden>Mais notas</button>
+          </section>
 
-        <section class="card editor" aria-labelledby="editor-heading">
-          <h2 id="editor-heading">Nova nota</h2>
-          <form id="note-form">
-            <label for="note-title">Título</label>
-            <input id="note-title" required maxlength="150" placeholder="Ex. Perfil profissional">
-            <label for="note-category">Categoria</label>
-            <select id="note-category">
-              <option value="perfil">Perfil profissional</option>
-              <option value="projeto">Projeto</option>
-              <option value="outro">Outra nota</option>
-            </select>
-            <label for="note-body">Conteúdo</label>
-            <textarea id="note-body" required maxlength="45000" rows="12" placeholder="Descreva sua experiência, tecnologias, decisões ou resultados."></textarea>
-            <label for="note-source">Fonte <span class="muted">(opcional)</span></label>
-            <input id="note-source" maxlength="300" placeholder="Ex. Currículo de dezembro de 2026">
-            <div class="actions form-actions">
-              <button class="primary" type="submit">Salvar nota</button>
-              <button class="danger" id="delete" type="button" hidden>Excluir nota</button>
-            </div>
-          </form>
-        </section>
+          <section class="card editor" aria-labelledby="editor-heading">
+            <h2 id="editor-heading">Nova nota</h2>
+            <form id="note-form">
+              <label for="note-title">Título</label>
+              <input id="note-title" required maxlength="150" placeholder="Ex. Perfil profissional">
+              <label for="note-category">Categoria</label>
+              <select id="note-category">
+                <option value="perfil">Perfil profissional</option>
+                <option value="projeto">Projeto</option>
+                <option value="outro">Outra nota</option>
+              </select>
+              <label for="note-body">Conteúdo</label>
+              <textarea id="note-body" required maxlength="45000" rows="12" placeholder="Descreva sua experiência, tecnologias, decisões ou resultados."></textarea>
+              <label for="note-source">Fonte <span class="muted">(opcional)</span></label>
+              <input id="note-source" maxlength="300" placeholder="Ex. Currículo de dezembro de 2026">
+              <div class="actions form-actions">
+                <button class="primary" type="submit">Salvar nota</button>
+                <button class="danger" id="delete" type="button" hidden>Excluir nota</button>
+              </div>
+            </form>
+          </section>
+        </div>
       </div>
+      <section id="devices-view" aria-labelledby="devices-heading" hidden>
+        <h1 id="devices-heading">Dispositivos conectados</h1>
+        <p>Cada sessão corresponde a um perfil de navegador. Desconecte um dispositivo para exigir a chave no próximo acesso.</p>
+        <p id="device-status" role="status"></p>
+        <ul id="device-list"></ul>
+      </section>
+      <section id="chat-view" aria-labelledby="chat-heading" hidden>
+        <div class="chat-heading">
+          <p class="chat-connection"><span aria-hidden="true"></span> Sherlock MCP integrado</p>
+          <h1 id="chat-heading">Chat com Sherlock</h1>
+          <p>Converse com uma IA que pode consultar suas notas.</p>
+        </div>
+
+        <div class="chat-layout">
+          <aside class="card chat-settings" aria-label="Configurações do chat">
+            <label for="chat-provider">Modelo de IA</label>
+            <select id="chat-provider" disabled>
+              <option value="">Carregando modelos…</option>
+            </select>
+            <label class="chat-effort-label" for="chat-effort">Raciocínio</label>
+            <select id="chat-effort" disabled>
+              <option value="">Padrão do modelo</option>
+              <option value="low">Baixo</option>
+              <option value="medium">Médio</option>
+              <option value="high">Alto</option>
+            </select>
+            <div id="plan-settings" hidden>
+              <p id="plan-account" class="chat-help"></p>
+              <button id="plan-login" type="button" data-oai-siwc-button>Continuar com ChatGPT</button>
+              <button id="plan-switch" type="button" hidden>Conectar outra conta</button>
+              <button id="plan-remove" type="button" hidden>Desconectar ChatGPT</button>
+              <p class="chat-help"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Ver uso do plano no ChatGPT</a></p>
+            </div>
+            <p id="chat-provider-status" class="chat-help" role="status"></p>
+            <button id="chat-provider-retry" type="button" hidden>Recarregar modelos</button>
+            <button id="chat-new" type="button" disabled>Nova conversa</button>
+            <p class="chat-help">O histórico recente e as notas consultadas nesta conversa são enviados ao provedor escolhido.</p>
+          </aside>
+
+          <div id="chat-panel" class="card chat-panel">
+            <div class="chat-toolbar">
+              <button id="chat-fullscreen" type="button" aria-controls="chat-panel">Tela cheia</button>
+            </div>
+            <div id="chat-scroll" class="chat-scroll">
+              <div id="chat-empty" class="chat-empty">
+                <h2>O que você quer perguntar?</h2>
+                <div id="chat-examples" class="chat-examples">
+                  <button type="button" data-prompt="O que está registrado sobre meu perfil profissional?">Meu perfil profissional</button>
+                  <button type="button" data-prompt="Quais projetos estão registrados na minha base?">Meus projetos</button>
+                </div>
+              </div>
+              <ol id="chat-messages" class="chat-messages" aria-label="Mensagens"></ol>
+            </div>
+            <form id="chat-form" class="chat-form">
+              <p id="chat-status" role="status"></p>
+              <p id="chat-error" class="error" role="alert"></p>
+              <label for="chat-input">Mensagem</label>
+              <div class="chat-compose">
+                <textarea id="chat-input" required rows="2" maxlength="4000" placeholder="Pergunte algo ao Sherlock"></textarea>
+                <button id="chat-send" class="primary" type="submit" disabled>Enviar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
       <p class="notice" id="notice" role="status" hidden></p>
     </div>
   </main>

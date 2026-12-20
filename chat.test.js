@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import test from 'node:test';
+import { createApp } from './server.js';
+import { openStore } from './store.js';
+
+const adminToken = 'a'.repeat(43);
+const mcpToken = 'b'.repeat(43);
+
+test('o chat autenticado executa ferramentas do MCP e mostra as fontes para OpenAI e Claude', async () => {
+  const store = openStore(':memory:');
+  const note = store.save({ title: 'Projeto teste', body: 'Automação com Python.', category: 'projeto', source: 'Nota local' });
+  let providerError;
+  const requests = [];
+  const fetchModel = async (url, { body, headers }) => {
+    if (providerError) return Response.json({ error: providerError }, { status: 429 });
+    const request = JSON.parse(body);
+    requests.push(request);
+    const toolNames = request.tools.map(({ name }) => name);
+    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria']);
+    if (url === 'https://api.openai.com/v1/responses') {
+      assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
+      assert.equal(request.store, false);
+      if (request.input.at(-1).role === 'user') {
+        return Response.json({ status: 'completed', output: [
+          { type: 'reasoning', id: 'rs_1', encrypted_content: 'opaque' },
+          { type: 'function_call', call_id: 'call_1', name: 'buscar_memoria', arguments: '{"query":"Python"}' },
+        ] });
+      }
+      assert.equal(request.input[1].encrypted_content, 'opaque');
+      assert.equal(request.input.at(-1).call_id, 'call_1');
+      assert.equal(JSON.parse(request.input.at(-1).output)[0].id, note.id);
+      return Response.json({ status: 'completed', output: [
+        { type: 'message', content: [{ type: 'output_text', text: 'Seu projeto usa Python.' }] },
+      ] });
+    }
+
+    assert.equal(url, 'https://api.anthropic.com/v1/messages');
+    assert.equal(headers['x-api-key'], 'chave-claude-teste');
+    if (typeof request.messages.at(-1).content === 'string') {
+      return Response.json({ stop_reason: 'tool_use', content: [
+        { type: 'tool_use', id: 'toolu_1', name: 'ler_memoria', input: { id: note.id } },
+      ] });
+    }
+    const [result] = request.messages.at(-1).content;
+    assert.equal(result.tool_use_id, 'toolu_1');
+    assert.equal(result.is_error, false);
+    assert.equal(JSON.parse(result.content).body, note.body);
+    return Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Seu projeto usa Python.' }] });
+  };
+
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: [mcpToken], port, fetchModel,
+      chat: {
+        openai: { key: 'chave-openai-teste', model: 'openai-teste' },
+        anthropic: { key: 'chave-claude-teste', model: 'claude-teste' },
+      },
+    }));
+    const base = `http://127.0.0.1:${port}/api/chat`;
+    const page = await fetch(new URL('/chat', base));
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.match(await page.text(), /href="\/chat"/);
+    const auth = (token) => ({ Authorization: `Bearer ${token}` });
+    assert.equal((await fetch(`${base}/providers`)).status, 401);
+    assert.equal((await fetch(`${base}/providers`, { headers: auth(mcpToken) })).status, 401);
+    const providers = await fetch(`${base}/providers`, { headers: auth(adminToken) }).then((response) => response.json());
+    assert.deepEqual(providers, [
+      { id: 'openai', label: 'OpenAI', model: 'openai-teste' },
+      { id: 'anthropic', label: 'Claude', model: 'claude-teste' },
+    ]);
+    const ask = (provider, messages) => fetch(base, {
+      method: 'POST',
+      headers: { ...auth(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, messages }),
+    });
+    assert.equal((await ask('openai', [{ role: 'assistant', content: 'Inválido' }])).status, 400);
+
+    for (const { id } of providers) {
+      const response = await ask(id, [{ role: 'user', content: 'Quais projetos usam Python?' }]);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {
+        answer: 'Seu projeto usa Python.',
+        sources: [{ id: note.id, title: note.title, source: note.source, updatedAt: note.updatedAt }],
+      });
+    }
+    assert.equal(requests.length, 4);
+    for (const [code, expected] of [
+      ['insufficient_quota', /cota está esgotada/],
+      ['rate_limit_exceeded', /temporariamente/],
+      ['unknown', /HTTP 429/],
+    ]) {
+      providerError = { code };
+      const response = await ask('openai', [{ role: 'user', content: 'Olá' }]);
+      assert.equal(response.status, 429);
+      assert.match((await response.json()).error, expected);
+    }
+  } finally {
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});

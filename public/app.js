@@ -1,3 +1,6 @@
+import { createDevices } from './devices.js';
+import { createChat } from './chat.js';
+
 const byId = (id) => document.getElementById(id);
 const login = byId('login');
 const loginForm = byId('login-form');
@@ -6,11 +9,14 @@ const form = byId('note-form');
 const results = byId('results');
 const resultStatus = byId('result-status');
 const more = byId('more');
+const memoryTab = byId('memory-tab');
+const chatTab = byId('chat-tab');
+const devicesTab = byId('devices-tab');
 const notice = byId('notice');
 const labels = { perfil: 'Perfil profissional', projeto: 'Projeto', outro: 'Outra nota' };
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
 
-let token = '';
+let generation = 0;
 let selected;
 let offset = 0;
 let resultRequest = 0;
@@ -18,16 +24,16 @@ let editRequest = 0;
 let noticeTimer;
 
 async function request(path, options = {}) {
-  const session = token;
+  const session = generation;
   const response = await fetch(`/api${path}`, {
     ...options,
-    headers: { Authorization: `Bearer ${session}`, ...options.headers },
+    headers: { 'X-Sherlock-Panel': '1', ...options.headers },
   });
-  if (session !== token) throw new DOMException('Sessão encerrada.', 'AbortError');
+  if (session !== generation) throw new DOMException('Sessão encerrada.', 'AbortError');
   if (!response.ok) {
-    if (response.status === 401 && login.hidden) lock();
+    if (response.status === 401 && !workspace.hidden) lock();
     const { error } = await response.json().catch(() => ({}));
-    throw new Error(error || 'O serviço está indisponível.');
+    throw Object.assign(new Error(error || 'O serviço está indisponível.'), { status: response.status });
   }
   return response;
 }
@@ -48,7 +54,9 @@ function resetEditor() {
 }
 
 function lock() {
-  token = '';
+  chat.endSession();
+  generation++;
+  devices.clear();
   resultRequest += 1;
   resetEditor();
   results.replaceChildren();
@@ -65,7 +73,7 @@ async function openNote(id) {
   const current = ++editRequest;
   const response = await request(`/notes/${id}`);
   const note = await response.json();
-  if (current !== editRequest) return;
+  if (current !== editRequest) return false;
   selected = note;
   byId('editor-heading').textContent = 'Editar nota';
   byId('note-title').value = note.title;
@@ -73,7 +81,7 @@ async function openNote(id) {
   byId('note-body').value = note.body;
   byId('note-source').value = note.source;
   byId('delete').hidden = false;
-  byId('note-title').focus();
+  return true;
 }
 
 function displayResults(notes) {
@@ -82,7 +90,9 @@ function displayResults(notes) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = note.title;
-    button.addEventListener('click', () => run(button, () => openNote(note.id)));
+    button.addEventListener('click', () => run(button, async () => {
+      if (await openNote(note.id)) byId('note-title').focus();
+    }));
     const metadata = document.createElement('p');
     metadata.textContent = [labels[note.category], dates.format(new Date(note.updatedAt)), note.source].filter(Boolean).join(' · ');
     entry.append(button, metadata);
@@ -135,20 +145,24 @@ async function run(button, work, onError = (error) => showNotice(error.message))
   }
 }
 
+function openWorkspace() {
+  login.hidden = true;
+  workspace.hidden = false;
+  byId('actions').hidden = false;
+  renderRoute();
+}
+
 loginForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const input = byId('key');
-  token = input.value.trim();
   byId('login-error').textContent = '';
   void run(event.submitter, async () => {
-    await refresh();
+    await request('/session', { method: 'POST', headers: { Authorization: `Bearer ${input.value.trim()}` } });
     input.value = '';
-    login.hidden = true;
-    workspace.hidden = false;
-    byId('actions').hidden = false;
-    byId('new').focus();
+    await refresh();
+    openWorkspace();
+    document.querySelector('.workspace-nav [aria-current="page"]').focus();
   }, (error) => {
-    token = '';
     byId('login-error').textContent = error.message;
   });
 });
@@ -163,7 +177,12 @@ byId('new').addEventListener('click', () => {
   resetEditor();
   byId('note-title').focus();
 });
-byId('lock').addEventListener('click', lock);
+byId('lock').addEventListener('click', (event) => {
+  void run(event.currentTarget, async () => {
+    await request('/session', { method: 'DELETE' });
+    lock();
+  });
+});
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -219,3 +238,71 @@ byId('export').addEventListener('click', (event) => {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
 });
+
+function renderRoute() {
+  const showChat = /^\/chat\/?$/i.test(location.pathname);
+  const showDevices = /^\/dispositivos\/?$/i.test(location.pathname);
+  const active = showChat ? chatTab : showDevices ? devicesTab : memoryTab;
+  document.title = 'Sherlock · ' + (active === memoryTab ? 'Memória pessoal' : active.textContent);
+  if (!showChat) chat.restoreSize();
+  byId('memory-view').hidden = showChat || showDevices;
+  byId('chat-view').hidden = !showChat;
+  byId('devices-view').hidden = !showDevices;
+  for (const tab of [memoryTab, chatTab, devicesTab]) {
+    if (tab === active) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  if (showChat && !workspace.hidden) void chat.loadProviders();
+  if (showDevices && !workspace.hidden) void devices.refresh();
+}
+
+function navigate(path) {
+  if (location.pathname !== path) history.pushState(null, '', path);
+  renderRoute();
+}
+
+const chat = createChat({
+  request,
+  dates,
+  onOpenNote: async (id) => {
+    if (await openNote(id)) {
+      navigate('/');
+      byId('note-title').focus();
+    }
+  },
+});
+const devices = createDevices({ request, lock });
+for (const link of [memoryTab, chatTab, devicesTab]) {
+  link.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(link.pathname);
+  });
+}
+window.addEventListener('popstate', renderRoute);
+renderRoute();
+
+// Revalidate a visible tab after a remote logout, including when returning to it.
+function checkSession() {
+  if (workspace.hidden || document.hidden) return;
+  if (!byId('devices-view').hidden) void devices.refresh();
+  else void request('/session').catch(() => {});
+}
+document.addEventListener('visibilitychange', checkSession);
+window.addEventListener('pageshow', (event) => { if (event.persisted) checkSession(); });
+window.setInterval(checkSession, 60_000);
+
+async function restoreSession() {
+  const submit = loginForm.querySelector('button');
+  submit.disabled = true;
+  try {
+    await refresh();
+    openWorkspace();
+  } catch (error) {
+    login.hidden = false;
+    if (error.status !== 401) byId('login-error').textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+void restoreSession();

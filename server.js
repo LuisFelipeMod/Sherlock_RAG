@@ -8,6 +8,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { categories, openStore } from './store.js';
+import { registerPlan } from './plan.js';
+import { deviceSessions } from './sessions.js';
+import { registerChat } from './chat.js';
 
 const category = z.enum(categories);
 const id = z.coerce.number().int().positive();
@@ -67,13 +70,19 @@ const rateLimitOptions = {
   message: { error: 'Muitas requisições. Aguarde e tente novamente.' },
 };
 
-function credentials(tokens, limit) {
+function credentials(tokens, limit, sessions) {
   const keys = tokens.map((token) => Buffer.from(token));
   return [
     (req, res, next) => {
       const value = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(req.get('authorization') ?? '')?.[1] ?? '';
       const candidate = Buffer.from(value);
-      const index = keys.findIndex((key) => candidate.length === key.length && timingSafeEqual(candidate, key));
+      let index = keys.findIndex((key) => candidate.length === key.length && timingSafeEqual(candidate, key));
+      if (sessions && !req.get('authorization')) {
+        index = sessions.identify(req, res);
+        if (index >= 0 && !['GET', 'HEAD'].includes(req.method) && req.get('x-sherlock-panel') !== '1') {
+          return res.status(403).json({ error: 'Ação permitida apenas pelo painel.' });
+        }
+      }
       if (index === -1) {
         res.set('WWW-Authenticate', 'Bearer realm="memoria-pessoal"');
         return res.status(401).json({ error: 'Chave de acesso inválida ou ausente.' });
@@ -90,10 +99,11 @@ function credentials(tokens, limit) {
 }
 
 export function createApp(store, {
-  adminToken, mcpTokens, publicOrigin, port, useRailwayClientIp = false,
-  requestsPerIp = 240, requestsPerCredential = 120,
+  adminToken, extraAdminTokens = [], mcpTokens, publicOrigin, port, useRailwayClientIp = false,
+  requestsPerIp = 240, requestsPerCredential = 120, chat, fetchModel, planConfig,
 }) {
-  const tokens = [adminToken, ...mcpTokens];
+  const adminTokens = [adminToken, ...extraAdminTokens];
+  const tokens = [...adminTokens, ...mcpTokens];
   if (!mcpTokens.length || tokens.some((token) => !/^[A-Za-z0-9_-]{40,}$/.test(token ?? '')) ||
       new Set(tokens).size !== tokens.length) {
     throw new Error('Configure chaves distintas de acesso. Para gerar chaves locais, execute npm run setup.');
@@ -134,7 +144,11 @@ export function createApp(store, {
 
   const json = express.json({ limit: '256kb' });
   const api = express.Router();
-  app.use('/api', credentials([adminToken], requestsPerCredential), json, api);
+  const sessions = deviceSessions(store.sessions, adminTokens, { secure: Boolean(origin), port });
+  app.use('/api', credentials(adminTokens, requestsPerCredential, sessions), json, api);
+  sessions.register(api);
+  const plan = registerPlan(app, api, { ...planConfig, keys: adminTokens, store: store.plans, publicOrigin, port });
+  registerChat(api, { plan, createMemoryServer: () => memoryServer(store), config: chat, fetchModel });
   api.get('/notes', (req, res) => res.json(store.list(listInput.parse(req.query))));
   api.get('/notes/:id', (req, res) => {
     const note = store.get(id.parse(req.params.id));
@@ -164,6 +178,7 @@ export function createApp(store, {
     await transport.handleRequest(req, res, req.body);
   });
   app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
+  app.get(['/chat', '/dispositivos'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
   app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url)), { dotfiles: 'deny' }));
   app.use((req, res) => res.status(404).json({ error: 'Endereço não encontrado.' }));
   app.use((error, _req, res, next) => {
@@ -191,6 +206,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     publicOrigin,
     useRailwayClientIp: Boolean(publicOrigin && process.env.RAILWAY_SERVICE_ID),
     adminToken: process.env.RAG_ADMIN_TOKEN,
+    extraAdminTokens: (process.env.RAG_ADMIN_TOKENS ?? '').split(',').map((key) => key.trim()).filter(Boolean),
+    planConfig: { clientId: process.env.CHATGPT_CLIENT_ID, clientSecret: process.env.CHATGPT_CLIENT_SECRET },
+    chat: {
+      openai: { key: process.env.OPENAI_API_KEY?.trim(), model: process.env.SHERLOCK_OPENAI_MODEL?.trim() || 'gpt-6.2-sol' },
+      anthropic: { key: process.env.ANTHROPIC_API_KEY?.trim(), model: process.env.SHERLOCK_ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5' },
+    },
     mcpTokens: (process.env.RAG_MCP_TOKENS ?? '').split(',').map((token) => token.trim()).filter(Boolean),
   });
   const listener = app.listen(port, host);

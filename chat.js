@@ -1,0 +1,237 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { PlanError } from './plan.js';
+import { EventSourceParserStream } from 'eventsource-parser/stream';
+import { z } from 'zod';
+
+const turn = z.discriminatedUnion('role', [
+  z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(4000) }),
+  z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(8000) }),
+]);
+const chatInput = z.object({
+  provider: z.union([z.enum(['openai', 'anthropic']), z.string().regex(/^chatgpt:[a-zA-Z0-9._-]{1,150}$/)]),
+  effort: z.enum(['low', 'medium', 'high']).optional(),
+  messages: z.array(turn).min(1).max(13).refine((messages) =>
+    messages.length % 2 === 1 && messages.every(({ role }, index) =>
+      role === (index % 2 === 0 ? 'user' : 'assistant'))),
+});
+
+const maxToolCalls = 8;
+const maxOutputTokens = 4096;
+
+class ChatError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function post(fetchModel, url, headers, body, signal) {
+  const response = await fetchModel(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal,
+  });
+  if (response.status === 400 && (body.reasoning || body.output_config)) {
+    const { error } = await response.json().catch(() => ({})) ?? {};
+    if (typeof error?.param === 'string' && /^(reasoning|output_config)(\.|$)/.test(error.param)) {
+      throw new ChatError(400, 'O modelo recusou o nível de raciocínio. Selecione Padrão do modelo ou escolha outro nível.');
+    }
+  }
+  if (body.stream && !response.ok) {
+    if (response.status === 429) throw new ChatError(429, 'O ChatGPT limitou o uso deste plano. Confira o uso em Configurações no ChatGPT.');
+    if ([401, 403].includes(response.status)) throw new ChatError(502, 'Reconecte seu plano e confira se ele permite usar este modelo.');
+  }
+  if (response.status === 429) {
+    const detail = await response.json().catch(() => null);
+    const code = detail?.error?.code;
+    const type = detail?.error?.type;
+    if (code === 'credit_balance_exhausted') {
+      throw new ChatError(429, 'Os créditos da API acabaram. Confira o saldo da organização da chave.');
+    }
+    if (['insufficient_quota', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
+      'api_key_spend_limit_exceeded', 'usage_limit_reached'].includes(code) || type === 'insufficient_quota') {
+      throw new ChatError(429, 'A API informou que a cota está esgotada. Confira o saldo e os limites de uso do projeto da chave.');
+    }
+    if (['rate_limit_exceeded', 'slow_down'].includes(code) || type === 'rate_limit_error') {
+      throw new ChatError(429, 'O provedor limitou temporariamente a frequência das solicitações. Aguarde e tente novamente.');
+    }
+    throw new ChatError(429, 'O provedor retornou HTTP 429. Confira a cota e os limites de frequência da API.');
+  }
+  if ([401, 403, 404].includes(response.status)) {
+    throw new ChatError(502, 'Confira a chave de API e o acesso ao modelo configurado no servidor.');
+  }
+  if (!response.ok) throw new ChatError(502, 'O provedor recusou a solicitação.');
+  if (!body.stream) return response.json();
+  const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ maxBufferSize: 4_000_000 }));
+  for await (const { data } of events) {
+    if (data === '[DONE]') break;
+    const event = JSON.parse(data);
+    if (event.type === 'response.completed') return event.response;
+    if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) break;
+  }
+  throw new ChatError(502, 'O ChatGPT encerrou a resposta antes de concluí-la.');
+}
+
+function openai({ key, model, plan = false }, fetchModel) {
+  return {
+    id: 'openai', label: 'OpenAI', model,
+    async complete({ history, instructions, tools, effort, signal }) {
+      const functions = tools.map(({ name, description, inputSchema }) =>
+        ({ type: 'function', name, description, parameters: inputSchema, strict: false }));
+      const { output, status } = await post(fetchModel, 'https://api.openai.com/v1/responses', {
+        Authorization: `Bearer ${key}`,
+      }, {
+        model,
+        instructions,
+        input: history,
+        tools: plan ? [{ type: 'namespace', name: 'sherlock', description: 'Consultar notas no Sherlock MCP', tools: functions }] : functions,
+        store: false,
+        include: ['reasoning.encrypted_content'],
+        parallel_tool_calls: false,
+        ...(effort ? { reasoning: { effort } } : {}),
+        ...(plan ? { stream: true } : { max_output_tokens: maxOutputTokens }),
+      }, signal);
+      if (status !== 'completed' || !Array.isArray(output)) {
+        throw new ChatError(502, 'A OpenAI retornou uma resposta incompleta.');
+      }
+      const text = output.filter(({ type }) => type === 'message').flatMap(({ content }) =>
+        content.map((block) => block.type === 'refusal' ? block.refusal : block.text).filter(Boolean),
+      ).join('\n');
+      const calls = output.filter(({ type }) => type === 'function_call').map((call) => ({
+        name: call.name, id: call.call_id, arguments: call.arguments,
+      }));
+      return {
+        text, calls,
+        append: (results) => history.push(...output, ...results.map(({ id, content }) => ({
+          type: 'function_call_output', call_id: id, output: content,
+        }))),
+      };
+    },
+  };
+}
+
+function anthropic({ key, model }, fetchModel) {
+  return {
+    id: 'anthropic', label: 'Claude', model,
+    async complete({ history, instructions, tools, effort, signal }) {
+      const { content, stop_reason: stopReason } = await post(fetchModel, 'https://api.anthropic.com/v1/messages', {
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+      }, {
+        model,
+        system: instructions,
+        messages: history,
+        tools: tools.map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema })),
+        max_tokens: maxOutputTokens,
+        ...(effort ? { output_config: { effort } } : {}),
+      }, signal);
+      if (!Array.isArray(content) || !['end_turn', 'tool_use', 'refusal'].includes(stopReason)) {
+        throw new ChatError(502, 'O Claude retornou uma resposta incompleta.');
+      }
+      const text = content.filter(({ type }) => type === 'text').map((block) => block.text).join('\n');
+      const calls = content.filter(({ type }) => type === 'tool_use').map((call) => ({
+        name: call.name, id: call.id, arguments: call.input,
+      }));
+      return {
+        text, calls,
+        append: (results) => history.push(
+          { role: 'assistant', content },
+          { role: 'user', content: results.map(({ id, content: result, isError }) => ({
+            type: 'tool_result', tool_use_id: id, content: result, is_error: isError,
+          })) },
+        ),
+      };
+    },
+  };
+}
+
+const invalidCall = { content: 'Ferramenta ou argumentos inválidos.', isError: true };
+const toolArguments = z.record(z.string(), z.unknown());
+
+async function callMemory(client, tools, call, sources, signal) {
+  if (!tools.some(({ name }) => name === call.name)) return invalidCall;
+  let input = call.arguments;
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input); } catch { return invalidCall; }
+  }
+  const parsed = toolArguments.safeParse(input);
+  if (!parsed.success) return invalidCall;
+  const result = await client.callTool({ name: call.name, arguments: parsed.data }, undefined, { signal });
+  const content = result.content.filter(({ type }) => type === 'text').map((block) => block.text).join('\n');
+  if (!result.isError) {
+    const data = JSON.parse(content);
+    for (const { id, title, source, updatedAt } of (Array.isArray(data) ? data : [data])) {
+      sources.set(id, { id, title, source, updatedAt });
+    }
+  }
+  return { content, isError: Boolean(result.isError) };
+}
+
+async function answer(memoryServer, provider, messages, effort, signal) {
+  const client = new Client({ name: 'sherlock-chat', version: '0.1.0' });
+  const [local, remote] = InMemoryTransport.createLinkedPair();
+  const sources = new Map();
+  try {
+    await memoryServer.connect(remote);
+    await client.connect(local, { signal });
+    const { tools: discovered } = await client.listTools(undefined, { signal });
+    const tools = discovered.filter(({ annotations }) => annotations?.readOnlyHint);
+    const instructions = [
+      'Você é o chat do Sherlock. Responda no idioma da pergunta.',
+      client.getInstructions(),
+      'Quando a pergunta depender da base, consulte as ferramentas neste turno. Se a busca não trouxer dados relevantes, informe isso. Nunca invente fontes.',
+    ].join('\n');
+    const history = [...messages];
+    let remaining = maxToolCalls;
+    while (true) {
+      const { text, calls, append } = await provider.complete({ history, instructions, tools, effort, signal });
+      if (!calls.length) {
+        if (!text.trim()) throw new ChatError(502, 'O provedor não retornou texto. Reformule a pergunta e tente novamente.');
+        return { answer: text.trim(), sources: [...sources.values()] };
+      }
+      remaining -= calls.length;
+      if (remaining < 0) throw new ChatError(502, 'A consulta atingiu o limite de chamadas à memória. Faça uma pergunta mais específica.');
+      const results = await Promise.all(calls.map(async (call) => ({
+        id: call.id,
+        ...await callMemory(client, tools, call, sources, signal),
+      })));
+      append(results);
+    }
+  } finally {
+    await memoryServer.close();
+  }
+}
+
+export function registerChat(api, { plan, createMemoryServer, config = {}, fetchModel = fetch }) {
+  const providers = [
+    config.openai?.key && openai(config.openai, fetchModel),
+    config.anthropic?.key && anthropic(config.anthropic, fetchModel),
+  ].filter(Boolean);
+
+  api.get('/chat/providers', (_req, res) => res.json(providers.map(({ id, label, model }) => ({ id, label, model }))));
+  api.post('/chat', async (req, res) => {
+    const { provider: id, messages, effort } = chatInput.parse(req.body);
+    const disconnect = new AbortController();
+    const timeout = AbortSignal.timeout(90_000);
+    const signal = AbortSignal.any([disconnect.signal, timeout]);
+    res.once('close', () => disconnect.abort());
+    try {
+      const provider = id.startsWith('chatgpt:')
+        ? openai({ key: await plan.token(res), model: id.slice(8), plan: true }, fetchModel)
+        : providers.find((item) => item.id === id);
+      if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
+      const result = await answer(createMemoryServer(), provider, messages, effort, signal);
+      if (!res.destroyed) res.json(result);
+    } catch (error) {
+      if (res.destroyed) return;
+      if (timeout.aborted) return res.status(504).json({ error: 'A resposta demorou demais. Tente novamente.' });
+      if (error instanceof PlanError) return res.status(400).json({ error: error.message });
+      if (error instanceof ChatError) return res.status(error.status).json({ error: error.message });
+      console.error('Erro no chat:', error.code ?? error.name);
+      return res.status(502).json({ error: 'O chat encontrou um erro ao consultar o modelo ou a memória.' });
+    }
+  });
+}

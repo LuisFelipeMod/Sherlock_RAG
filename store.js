@@ -1,4 +1,6 @@
 import { mkdirSync } from 'node:fs';
+import { openPlanStore } from './plan.js';
+import { openSessions } from './sessions.js';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -86,6 +88,8 @@ export function openStore(path, { readOnly = false } = {}) {
   }
 
   return {
+    sessions: readOnly ? undefined : openSessions(db),
+    plans: readOnly ? undefined : openPlanStore(db),
     get: (id) => get.get(id),
     list: ({ category = null, limit = 50, offset = 0 } = {}) => list.all(category, category, limit, offset),
     search({ query, category = null, limit = 8 }) {
