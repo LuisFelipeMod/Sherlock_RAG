@@ -29,6 +29,16 @@ Com o serviço rodando, abra a opção **Documentação** no painel ou acesse o 
 
 O banco local fica em `data/memoria.sqlite`. O arquivo `.env` e a pasta `data/` ficam fora do Git. O painel exporta as notas como JSON. Para cópia completa e restauração, use o arquivo SQLite com o serviço parado ou o backup do volume na hospedagem.
 
+## Abrir em outro dispositivo na mesma rede Wi-Fi
+
+```bash
+npm run lan
+```
+
+No celular ou em outro computador conectado à mesma rede, abra o endereço **Acesso na rede local** exibido no terminal, por exemplo `http://192.168.1.25:8787`. Entre com a chave de administração do Sherlock. Se houver vários endereços, use o IP da interface conectada à sua rede Wi-Fi.
+
+Use o modo LAN em uma rede de confiança, pois a conexão usa HTTP. Para instalar o app no celular e usar recursos do navegador que exigem HTTPS, siga a seção **Instalar no celular**.
+
 ## Conversar no painel
 
 Em `/chat`, o Sherlock já está conectado à sua base pelo MCP. O modelo escolhido pode buscar trechos, listar notas e ler uma nota completa para responder. O [guia do chat no painel](http://127.0.0.1:8787/documentacao/#chat) mostra como experimentar com uma nota de exemplo.
@@ -78,7 +88,7 @@ Abra o endereço HTTPS do Sherlock no celular. A instalação abre o **Chat** pe
 - **Android (Chrome)**. Toque em **Instalar app** quando o botão aparecer. Você também pode abrir o menu do Chrome e escolher **Adicionar à tela inicial** ou **Instalar app**, conforme a versão.
 - **iPhone (Safari)**. Toque em **Compartilhar → Adicionar à Tela de Início**, ative **Abrir como App da Web** se a opção aparecer e toque em **Adicionar**.
 
-Entre com a chave de administração caso o app peça. O chat e as notas dependem da conexão com o servidor. Depois da primeira visita com conexão, o ícone pode abrir uma tela offline com a opção de tentar novamente. Para usar o Sherlock em outro dispositivo, acesse o domínio HTTPS da instalação. O endereço `127.0.0.1` serve para testes no computador que executa o servidor.
+Entre com a chave de administração caso o app peça. O chat e as notas dependem da conexão com o servidor. Depois da primeira visita com conexão, o ícone pode abrir uma tela offline com a opção de tentar novamente.
 
 ## Sessões e dispositivos
 

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -85,6 +86,24 @@ const rateLimitOptions = {
   message: { error: 'Muitas requisições. Aguarde e tente novamente.' },
 };
 
+function localNetwork() {
+  const privateNetworks = new BlockList();
+  privateNetworks.addSubnet('10.0.0.0', 8);
+  privateNetworks.addSubnet('172.16.0.0', 12);
+  privateNetworks.addSubnet('192.168.0.0', 16);
+
+  const clients = new BlockList();
+  clients.addAddress('127.0.0.1');
+  const addresses = new Set();
+  for (const { address, family, internal, cidr } of Object.values(networkInterfaces()).flat()) {
+    if (internal || family !== 'IPv4' || !cidr || !privateNetworks.check(address)) continue;
+    addresses.add(address);
+    clients.addSubnet(address, Number(cidr.split('/')[1]));
+  }
+  if (!addresses.size) throw new Error('Nenhum IPv4 privado encontrado. Conecte o computador à rede local.');
+  return { addresses, clients };
+}
+
 function credentials(tokens, limit, sessions) {
   const keys = tokens.map((token) => Buffer.from(token));
   return [
@@ -115,7 +134,7 @@ function credentials(tokens, limit, sessions) {
 
 export function createApp(store, {
   adminToken, extraAdminTokens = [], mcpTokens, mcpWriteTokens = [], publicOrigin, port, useRailwayClientIp = false,
-  requestsPerIp = 240, requestsPerCredential = 120, chat, fetchModel, planConfig,
+  requestsPerIp = 240, requestsPerCredential = 120, chat, fetchModel, planConfig, lan,
 }) {
   const adminTokens = [adminToken, ...extraAdminTokens];
   const mcpCredentials = [...mcpTokens, ...mcpWriteTokens];
@@ -128,10 +147,20 @@ export function createApp(store, {
   if (origin && (origin.protocol !== 'https:' || origin.origin !== publicOrigin)) {
     throw new Error('RAG_PUBLIC_ORIGIN deve ser uma origem HTTPS, sem caminho ou barra no final.');
   }
-  const hosts = origin ? [origin.host] : [`localhost:${port}`, `127.0.0.1:${port}`];
+  const addresses = ['localhost', '127.0.0.1', ...(lan?.addresses ?? [])];
+  const hosts = origin ? [origin.host] : addresses.map((address) => `${address}:${port}`);
+  if (!origin && port === 80) hosts.push(...addresses);
   const allowedOrigins = hosts.map((host) => `${origin?.protocol ?? 'http:'}//${host}`);
   const app = express();
   app.disable('x-powered-by');
+  if (lan) {
+    app.use((req, res, next) => {
+      if (!lan.clients.check(req.socket.remoteAddress ?? '')) {
+        return res.status(403).json({ error: 'Acesso disponível apenas na rede local.' });
+      }
+      return next();
+    });
+  }
   app.get('/healthz', (_req, res) => res.json({ ok: true }));
   app.use((req, res, next) => {
     const requestOrigin = req.get('origin');
@@ -231,14 +260,18 @@ export function createApp(store, {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.umask(0o077);
   const port = z.coerce.number().int().min(1).max(65535).parse(process.env.PORT ?? 8787);
-  const host = process.env.HOST || '127.0.0.1';
+  const useLan = process.argv.slice(2).includes('--lan');
+  const host = useLan ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
   const publicOrigin = process.env.RAG_PUBLIC_ORIGIN;
-  if (host !== '127.0.0.1' && !publicOrigin) throw new Error('Defina RAG_PUBLIC_ORIGIN para publicar o serviço.');
+  if (useLan && publicOrigin) throw new Error('Use --lan em uma instalação local sem RAG_PUBLIC_ORIGIN.');
+  if (!useLan && host !== '127.0.0.1' && !publicOrigin) throw new Error('Defina RAG_PUBLIC_ORIGIN para publicar o serviço.');
   if (publicOrigin && !process.env.RAG_DB) throw new Error('Defina RAG_DB em um volume persistente para publicar o serviço.');
+  const lan = useLan ? localNetwork() : undefined;
   const store = openStore(process.env.RAG_DB || fileURLToPath(new URL('./data/memoria.sqlite', import.meta.url)));
   const app = createApp(store, {
     port,
     publicOrigin,
+    lan,
     useRailwayClientIp: Boolean(publicOrigin && process.env.RAILWAY_SERVICE_ID),
     adminToken: process.env.RAG_ADMIN_TOKEN,
     extraAdminTokens: (process.env.RAG_ADMIN_TOKENS ?? '').split(',').map((key) => key.trim()).filter(Boolean),
@@ -252,7 +285,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     mcpWriteTokens: (process.env.RAG_MCP_WRITE_TOKENS ?? '').split(',').map((token) => token.trim()).filter(Boolean),
   });
   const listener = app.listen(port, host);
-  listener.once('listening', () => console.log(`Sherlock disponível em ${publicOrigin ?? `http://${host}:${port}`}`));
+  listener.once('listening', () => {
+    console.log(`Sherlock disponível em ${publicOrigin ?? `http://${useLan ? '127.0.0.1' : host}:${port}`}`);
+    if (lan) {
+      for (const address of lan.addresses) console.log(`Acesso na rede local: http://${address}:${port}`);
+    }
+  });
   listener.once('error', (error) => {
     console.error(`O serviço não conseguiu abrir ${host}:${port} (${error.code}).`);
     process.exitCode = 1;

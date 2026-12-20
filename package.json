@@ -19,6 +19,7 @@
   "scripts": {
     "setup": "node setup.js",
     "start": "node --env-file-if-exists=.env server.js",
+    "lan": "npm start -- --lan",
     "test": "node --test",
     "memoria": "node --env-file-if-exists=.env local.js"
   },
