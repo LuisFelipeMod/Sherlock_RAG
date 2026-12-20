@@ -140,6 +140,8 @@ export function createApp(store, {
     }
     res.set({
       'Cache-Control': 'no-store',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'credentialless',
       'Content-Security-Policy': "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
@@ -197,7 +199,7 @@ export function createApp(store, {
   app.get(['/chat', '/dispositivos'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
   // Keep model downloads and WebAssembly permissions confined to the speech worker.
   app.get(['/chat-transcribe.js', '/chat-synthesize.js'], (req, res) => {
-    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co");
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co");
     res.sendFile(fileURLToPath(new URL('./public' + req.path, import.meta.url)));
   });
   for (const asset of ['transformers.min.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) {

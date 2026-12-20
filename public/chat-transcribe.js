@@ -1,8 +1,8 @@
 import { env, pipeline } from '/speech/transformers.min.js';
+import { configureWasm } from './speech-runtime.js';
 
 env.allowLocalModels = false;
-env.backends.onnx.wasm.wasmPaths = new URL('/speech/', self.location.href).href;
-env.backends.onnx.wasm.numThreads = 1;
+configureWasm(env.backends.onnx.wasm);
 
 let recognizer;
 self.onmessage = async ({ data }) => {

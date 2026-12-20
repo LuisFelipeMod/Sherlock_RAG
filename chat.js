@@ -12,6 +12,7 @@ const turn = z.discriminatedUnion('role', [
 const chatInput = z.object({
   provider: z.union([z.enum(['openai', 'anthropic']), z.string().regex(/^chatgpt:[a-zA-Z0-9._-]{1,150}$/)]),
   effort: z.enum(['low', 'medium', 'high']).optional(),
+  voice: z.boolean().optional(),
   messages: z.array(turn).min(1).max(13).refine((messages) =>
     messages.length % 2 === 1 && messages.every(({ role }, index) =>
       role === (index % 2 === 0 ? 'user' : 'assistant'))),
@@ -27,7 +28,7 @@ class ChatError extends Error {
   }
 }
 
-async function post(fetchModel, url, headers, body, signal, onHeaders) {
+async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents }) {
   const response = await fetchModel(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -42,7 +43,7 @@ async function post(fetchModel, url, headers, body, signal, onHeaders) {
       throw new ChatError(400, 'O modelo recusou o nível de raciocínio. Selecione Padrão do modelo ou escolha outro nível.');
     }
   }
-  if (body.stream && !response.ok) {
+  if (plan && !response.ok) {
     if (response.status === 429) throw new ChatError(429, 'O ChatGPT limitou o uso deste plano. Confira o uso em Configurações no ChatGPT.');
     if ([401, 403].includes(response.status)) throw new ChatError(502, 'Reconecte seu plano e confira se ele permite usar este modelo.');
   }
@@ -66,21 +67,65 @@ async function post(fetchModel, url, headers, body, signal, onHeaders) {
     throw new ChatError(502, 'Confira a chave de API e o acesso ao modelo configurado no servidor.');
   }
   if (!response.ok) throw new ChatError(502, 'O provedor recusou a solicitação.');
-  if (!body.stream) return response.json();
+  if (!body.stream || response.headers.get('content-type')?.startsWith('application/json')) return response.json();
   const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ maxBufferSize: 4_000_000 }));
+  return readEvents(events);
+}
+
+async function openaiEvents(events, onText) {
+  const commentary = new Set();
   for await (const { data } of events) {
     if (data === '[DONE]') break;
     const event = JSON.parse(data);
+    if (event.type === 'response.output_item.added' && event.item.phase === 'commentary') {
+      commentary.add(event.item.id);
+    }
+    if (event.type === 'response.output_text.delta' && !commentary.has(event.item_id)) onText?.(event.delta);
     if (event.type === 'response.completed') return event.response;
     if (['error', 'response.failed', 'response.incomplete'].includes(event.type)) break;
   }
-  throw new ChatError(502, 'O ChatGPT encerrou a resposta antes de concluí-la.');
+  throw new ChatError(502, 'A OpenAI encerrou a resposta antes de concluí-la.');
+}
+
+// Claude emits fragments, not a complete message at the end. Rebuild the assistant
+// blocks for subsequent tool rounds, forwarding only public text to the browser.
+async function anthropicEvents(events, onText) {
+  const content = [];
+  let stopReason;
+  let toolInput = '';
+  for await (const { data } of events) {
+    const event = JSON.parse(data);
+    const { index, delta } = event;
+    if (event.type === 'content_block_start') {
+      content[index] = event.content_block;
+      toolInput = '';
+    } else if (event.type === 'content_block_delta') {
+      const block = content[index];
+      if (block.type === 'text' && delta.type === 'text_delta') {
+        block.text += delta.text;
+        onText(delta.text);
+      } else if (delta.type === 'input_json_delta') {
+        toolInput += delta.partial_json;
+      } else if (delta.type === 'thinking_delta') {
+        block.thinking += delta.thinking;
+      } else if (delta.type === 'signature_delta') {
+        block.signature = delta.signature;
+      }
+    } else if (event.type === 'content_block_stop' && toolInput) {
+      content[index].input = JSON.parse(toolInput);
+    } else if (event.type === 'message_delta') {
+      stopReason = delta.stop_reason;
+    } else if (event.type === 'message_stop') {
+      return { content, stop_reason: stopReason };
+    } else if (event.type === 'error') break;
+  }
+  throw new ChatError(502, 'O Claude encerrou a resposta antes de concluí-la.');
 }
 
 function openai({ key, model, plan = false, onHeaders }, fetchModel) {
   return {
     id: 'openai', label: 'OpenAI', model,
-    async complete({ history, instructions, tools, effort, signal }) {
+    async complete({ history, instructions, tools, effort, signal, onText }) {
       const functions = tools.map(({ name, description, inputSchema }) =>
         ({ type: 'function', name, description, parameters: inputSchema, strict: false }));
       const { output, status } = await post(fetchModel, 'https://api.openai.com/v1/responses', {
@@ -94,12 +139,13 @@ function openai({ key, model, plan = false, onHeaders }, fetchModel) {
         include: ['reasoning.encrypted_content'],
         parallel_tool_calls: false,
         ...(effort ? { reasoning: { effort } } : {}),
-        ...(plan ? { stream: true } : { max_output_tokens: maxOutputTokens }),
-      }, signal, onHeaders);
+        ...(!plan && { max_output_tokens: maxOutputTokens }),
+        ...((plan || onText) && { stream: true }),
+      }, signal, { plan, onHeaders, readEvents: (events) => openaiEvents(events, onText) });
       if (status !== 'completed' || !Array.isArray(output)) {
         throw new ChatError(502, 'A OpenAI retornou uma resposta incompleta.');
       }
-      const text = output.filter(({ type }) => type === 'message').flatMap(({ content }) =>
+      const text = output.filter(({ type, phase }) => type === 'message' && phase !== 'commentary').flatMap(({ content }) =>
         content.map((block) => block.type === 'refusal' ? block.refusal : block.text).filter(Boolean),
       ).join('\n');
       const calls = output.filter(({ type }) => type === 'function_call').map((call) => ({
@@ -118,7 +164,7 @@ function openai({ key, model, plan = false, onHeaders }, fetchModel) {
 function anthropic({ key, model }, fetchModel) {
   return {
     id: 'anthropic', label: 'Claude', model,
-    async complete({ history, instructions, tools, effort, signal }) {
+    async complete({ history, instructions, tools, effort, signal, onText }) {
       const { content, stop_reason: stopReason } = await post(fetchModel, 'https://api.anthropic.com/v1/messages', {
         'x-api-key': key,
         'anthropic-version': '2023-06-01',
@@ -128,8 +174,9 @@ function anthropic({ key, model }, fetchModel) {
         messages: history,
         tools: tools.map(({ name, description, inputSchema }) => ({ name, description, input_schema: inputSchema })),
         max_tokens: maxOutputTokens,
+        ...(onText && { stream: true }),
         ...(effort ? { output_config: { effort } } : {}),
-      }, signal);
+      }, signal, { readEvents: (events) => anthropicEvents(events, onText) });
       if (!Array.isArray(content) || !['end_turn', 'tool_use', 'refusal'].includes(stopReason)) {
         throw new ChatError(502, 'O Claude retornou uma resposta incompleta.');
       }
@@ -172,7 +219,7 @@ async function callMemory(client, tools, call, sources, signal) {
   return { content, isError: Boolean(result.isError) };
 }
 
-async function answer(memoryServer, provider, messages, effort, signal) {
+async function answer(memoryServer, provider, { messages, effort, voice }, signal, emit) {
   const client = new Client({ name: 'sherlock-chat', version: '0.1.0' });
   const [local, remote] = InMemoryTransport.createLinkedPair();
   const sources = new Map();
@@ -186,15 +233,23 @@ async function answer(memoryServer, provider, messages, effort, signal) {
       client.getInstructions(),
       'Quando a pergunta depender da base, consulte as ferramentas neste turno. Se a busca não trouxer dados relevantes, informe isso. Nunca invente fontes.',
       'Este chat não tem navegação. Se o usuário enviar apenas o link de uma vaga, peça que cole a descrição completa conforme a orientação da ferramenta.',
+      ...(voice ? ['A resposta será lida em voz alta. Comece com uma frase curta e direta. Use um tom natural e seja breve, respeitando o formato e o nível de detalhe pedidos. Consulte as ferramentas antes de começar a responder.'] : []),
     ].join('\n');
     const history = [...messages];
     let remaining = maxToolCalls;
     while (true) {
-      const { text, calls, append } = await provider.complete({ history, instructions, tools, effort, signal });
+      let displayed = false;
+      const onText = emit && ((delta) => {
+        if (!delta) return;
+        displayed = true;
+        emit({ delta });
+      });
+      const { text, calls, append } = await provider.complete({ history, instructions, tools, effort, signal, onText });
       if (!calls.length) {
         if (!text.trim()) throw new ChatError(502, 'O provedor não retornou texto. Reformule a pergunta e tente novamente.');
         return { answer: text.trim(), sources: [...sources.values()] };
       }
+      if (displayed) emit({ reset: true });
       remaining -= calls.length;
       if (remaining < 0) throw new ChatError(502, 'A consulta atingiu o limite de chamadas à memória. Faça uma pergunta mais específica.');
       const results = await Promise.all(calls.map(async (call) => ({

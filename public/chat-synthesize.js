@@ -1,8 +1,8 @@
 import initialize from '/speech/espeak-ng.js';
 import * as ort from '/speech/ort.wasm.min.mjs';
+import { configureWasm } from './speech-runtime.js';
 
-ort.env.wasm.numThreads = 1;
-ort.env.wasm.wasmPaths = new URL('/speech/', self.location.href).href;
+configureWasm(ort.env.wasm);
 const modelUrl = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx';
 let model;
 
