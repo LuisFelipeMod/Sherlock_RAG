@@ -1,3 +1,4 @@
+import './pwa.js';
 import { createDevices } from './devices.js';
 import { createChat } from './chat.js';
 
@@ -20,6 +21,7 @@ const memoryTab = byId('memory-tab');
 const chatTab = byId('chat-tab');
 const devicesTab = byId('devices-tab');
 const notice = byId('notice');
+const connectionStatus = byId('connection-status');
 const labels = { perfil: 'Perfil profissional', projeto: 'Projeto', outro: 'Outra nota' };
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
 
@@ -35,12 +37,17 @@ let listScroll = 0;
 let resultRequest = 0;
 let editRequest = 0;
 let noticeTimer;
+let sessionRestoreFailed = false;
 
 async function request(path, options = {}) {
   const session = generation;
   const response = await fetch(`/api${path}`, {
     ...options,
     headers: { 'X-Sherlock-Panel': '1', ...options.headers },
+  }).catch((error) => {
+    if (session !== generation) throw new DOMException('Sessão encerrada.', 'AbortError');
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error('Não foi possível conectar ao Sherlock. Confira a conexão e tente novamente.', { cause: error });
   });
   if (session !== generation) throw new DOMException('Sessão encerrada.', 'AbortError');
   if (!response.ok) {
@@ -256,6 +263,7 @@ async function run(button, work, onError = (error) => showNotice(error.message))
 }
 
 function openWorkspace() {
+  sessionRestoreFailed = false;
   login.hidden = true;
   workspace.hidden = false;
   byId('actions').hidden = false;
@@ -473,15 +481,43 @@ window.setInterval(checkSession, 60_000);
 
 async function restoreSession() {
   const submit = loginForm.querySelector('button');
+  if (submit.disabled) return;
   submit.disabled = true;
+  byId('login-error').textContent = '';
   try {
     await refresh();
     openWorkspace();
   } catch (error) {
+    sessionRestoreFailed = error.status === undefined || error.status >= 500;
     login.hidden = false;
     if (error.status !== 401) byId('login-error').textContent = error.message;
   } finally {
     submit.disabled = false;
   }
 }
+
+function updateConnectionStatus() {
+  connectionStatus.hidden = navigator.onLine;
+}
+window.addEventListener('offline', updateConnectionStatus);
+window.addEventListener('online', () => {
+  updateConnectionStatus();
+  if (workspace.hidden && sessionRestoreFailed) void restoreSession();
+  else checkSession();
+});
+updateConnectionStatus();
+
+const chatInput = byId('chat-input');
+const visualViewport = window.visualViewport;
+function updateChatViewport() {
+  const keyboardOpen = document.activeElement === chatInput && visualViewport?.scale === 1 &&
+    document.documentElement.clientHeight - visualViewport.height > 100;
+  document.body.classList.toggle('chat-keyboard-open', keyboardOpen);
+  if (keyboardOpen) document.body.style.setProperty('--chat-viewport-height', `${visualViewport.height}px`);
+  else document.body.style.removeProperty('--chat-viewport-height');
+}
+visualViewport?.addEventListener('resize', updateChatViewport);
+chatInput.addEventListener('focus', updateChatViewport);
+chatInput.addEventListener('blur', updateChatViewport);
+
 void restoreSession();

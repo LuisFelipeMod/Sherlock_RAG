@@ -1,0 +1,27 @@
+html {
+  color-scheme: light;
+  font: 1rem/1.5 system-ui, sans-serif;
+  color: #21392e;
+  background: #f6f4ee;
+}
+
+body {
+  margin: 0;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+
+main { max-width: 27rem; margin: 10vh auto 0; }
+img { border-radius: 16px; }
+h1 { font: 2rem/1.1 Georgia, serif; }
+button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  background: #095541;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

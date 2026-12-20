@@ -2,8 +2,11 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f6f4ee">
   <title>Sherlock · Memória pessoal</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/sherlock-180.png">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -17,6 +20,7 @@
         <a id="devices-tab" href="/dispositivos">Dispositivos</a>
       </nav>
       <div class="actions topbar-actions">
+        <button class="plain" id="install-app" type="button" hidden>Instalar app</button>
         <a class="nav-link" href="/documentacao/" target="_blank" rel="noopener"
            aria-label="Documentação (abre em nova aba)">Documentação</a>
         <div id="actions" class="actions" hidden>
@@ -27,7 +31,18 @@
     </div>
   </header>
 
+  <p id="connection-status" class="connection-status" role="status" hidden>Sem conexão. Reconecte-se para usar o Sherlock.</p>
+
   <main>
+    <dialog class="card editor install-dialog" id="install-dialog" aria-labelledby="install-heading">
+      <h2 id="install-heading">Instalar Sherlock</h2>
+      <ol>
+        <li>Abra esta página no Safari e toque em <strong>Compartilhar</strong>.</li>
+        <li>Escolha <strong>Adicionar à Tela de Início</strong>.</li>
+        <li>Se a opção aparecer, ative <strong>Abrir como App da Web</strong>. Toque em <strong>Adicionar</strong>.</li>
+      </ol>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </dialog>
     <section id="login" hidden class="card login" aria-labelledby="login-heading">
       <h1 id="login-heading">Sua base de conhecimento</h1>
       <p>Reúna seu perfil profissional e seus projetos em um lugar para consultar de qualquer dispositivo.</p>

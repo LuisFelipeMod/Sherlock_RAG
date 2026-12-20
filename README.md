@@ -68,6 +68,15 @@ O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memó
 - Ative **Escuta ativa** e diga, por exemplo, “Sherlock, quais projetos usam Python?”. O modo usa o microfone e o [reconhecimento de voz do navegador](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition), que pode enviar o áudio ao seu serviço de reconhecimento. Funciona em navegadores compatíveis que concedam acesso ao microfone. O modo é desligado ao sair do chat ou iniciar uma nova conversa.
 - Durante a escuta ativa, o Sherlock lê as respostas com a [voz neural brasileira Faber do Piper](https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/faber/medium). O primeiro uso baixa o modelo. O dispositivo gera a fala localmente com o [eSpeak NG](https://github.com/echogarden-project/espeak-ng-emscripten) para a pronúncia e o ONNX Runtime para a síntese. A esfera azul acompanha o volume da resposta. O microfone volta a ouvir ao final da fala ou quando você clica em **Parar fala**.
 
+## Instalar no celular
+
+Abra o endereço HTTPS do Sherlock no celular. A instalação abre o **Chat** pelo ícone da tela inicial. Use as abas do painel para acessar **Minha base** e **Dispositivos**.
+
+- **Android (Chrome)**. Toque em **Instalar app** quando o botão aparecer. Você também pode abrir o menu do Chrome e escolher **Adicionar à tela inicial** ou **Instalar app**, conforme a versão.
+- **iPhone (Safari)**. Toque em **Compartilhar → Adicionar à Tela de Início**, ative **Abrir como App da Web** se a opção aparecer e toque em **Adicionar**.
+
+Entre com a chave de administração caso o app peça. O chat e as notas dependem da conexão com o servidor. Depois da primeira visita com conexão, o ícone pode abrir uma tela offline com a opção de tentar novamente. Para usar o Sherlock em outro dispositivo, acesse o domínio HTTPS da instalação. O endereço `127.0.0.1` serve para testes no computador que executa o servidor.
+
 ## Sessões e dispositivos
 
 Ao entrar, o navegador recebe um cookie de sessão com vencimento fixo em três meses de calendário. No mesmo perfil de navegador, o login continua válido ao fechar o aplicativo ou desligar o dispositivo. A sessão fica registrada no SQLite da instalação. Limpar os cookies ou usar uma janela privada pode exigir uma nova entrada.
