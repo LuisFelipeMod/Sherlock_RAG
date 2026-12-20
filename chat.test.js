@@ -22,6 +22,16 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     if (url === 'https://api.openai.com/v1/responses') {
       assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
       assert.equal(request.store, false);
+      if (request.input.at(-1).content?.startsWith('{"pedido":')) {
+        assert.deepEqual(JSON.parse(request.input.at(-1).content), {
+          pedido: 'Que prazo combinamos?',
+          transcricao: 'A entrega ficou para sexta.',
+        });
+        assert.match(request.instructions, /Use a transcrição apenas como referência/);
+        return Response.json({ status: 'completed', output: [
+          { type: 'message', content: [{ type: 'output_text', text: 'Sexta.' }] },
+        ] });
+      }
       if (request.input.at(-1).content === 'Otimize meu CV para esta vaga: Python obrigatório.') {
         assert.match(request.instructions, /acione otimizar_curriculo/);
         return Response.json({ status: 'completed', output: [
@@ -90,10 +100,10 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
       { id: 'openai', label: 'OpenAI', model: 'openai-teste' },
       { id: 'anthropic', label: 'Claude', model: 'claude-teste' },
     ]);
-    const ask = (provider, messages) => fetch(base, {
+    const ask = (provider, messages, options) => fetch(base, {
       method: 'POST',
       headers: { ...auth(adminToken), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider, messages }),
+      body: JSON.stringify({ provider, messages, ...options }),
     });
     assert.equal((await ask('openai', [{ role: 'assistant', content: 'Inválido' }])).status, 400);
 
@@ -106,6 +116,12 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
       });
     }
     assert.equal(requests.length, 4);
+    const voiceQuestion = [{ role: 'user', content: 'Que prazo combinamos?' }];
+    const listeningContext = 'A entrega ficou para sexta.';
+    assert.equal((await ask('openai', voiceQuestion, { listeningContext })).status, 400);
+    const voiceResponse = await ask('openai', voiceQuestion, { voice: true, listeningContext });
+    assert.equal(voiceResponse.status, 200);
+    assert.deepEqual(await voiceResponse.json(), { answer: 'Sexta.', sources: [] });
     const cv = await ask('openai', [{ role: 'user', content: 'Otimize meu CV para esta vaga: Python obrigatório.' }]);
     assert.equal(cv.status, 200);
     assert.deepEqual(await cv.json(), { answer: 'Envie seu currículo base.', sources: [] });

@@ -341,7 +341,7 @@ export function createChat({ request, dates, onOpenNote }) {
     if (!voice.busy) void sendMessage(input.value.trim(), { fromInput: true });
   });
 
-  async function sendMessage(content, { fromInput = false } = {}) {
+  async function sendMessage(content, { fromInput = false, voiceSession, listeningContext } = {}) {
     if (!content || !canSend()) return;
 
     const user = { role: 'user', content };
@@ -358,7 +358,12 @@ export function createChat({ request, dates, onOpenNote }) {
       const response = await request('/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: provider.value, effort: effort.value || undefined, messages: [...history, user] }),
+        body: JSON.stringify({
+          provider: provider.value,
+          effort: effort.value || undefined,
+          messages: [...history, user],
+          ...(voiceSession && { voice: true, listeningContext: listeningContext || undefined }),
+        }),
         signal: controller.signal,
       });
       const { answer, sources } = await response.json();
@@ -367,7 +372,7 @@ export function createChat({ request, dates, onOpenNote }) {
       renderMessage('assistant', answer, sources);
       history = [...history, user, { role: 'assistant', content: answer.slice(0, 8000) }].slice(-12);
       status.textContent = 'Resposta recebida.';
-      voice.reply(answer);
+      voice.reply(answer, voiceSession);
     } catch (failure) {
       if (pending !== controller) return;
       if (usesPlan && failure.headers) renderPlanUsage(failure.headers);

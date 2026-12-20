@@ -6,13 +6,15 @@ const types = {
   m4a: 'audio/mp4', mp4: 'video/mp4', ogg: 'audio/ogg', wav: 'audio/wav', webm: 'audio/webm',
 };
 const maxBytes = 10 * 1024 * 1024;
-const commandPattern = /^(?:ei[,\s]+|ol[áa][,\s]+)?sherlock\b[\s,.:;!?–—-]*(.*)$/isu;
+const maxContextLength = 48_000;
+const commandPattern = /^(?:(?:ei|oi|ol[áa]|e aí)[,\s]+)?sherlock\b[\s,.:;!?–—-]*(.*)$/isu;
 
 export function createChatVoice({ request, canSend, sendMessage, controlsChanged, usesPlan }) {
   const fileButton = document.getElementById('chat-audio-file');
   const fileInput = document.getElementById('chat-audio-input');
   const recordButton = document.getElementById('chat-record');
   const listenButton = document.getElementById('chat-listen');
+  const activeListeningButton = document.getElementById('chat-active-listening');
   const status = document.getElementById('chat-voice-status');
   const meter = document.getElementById('voice-meter');
   const label = document.getElementById('voice-label');
@@ -68,6 +70,8 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     recordButton.textContent = recording?.recorder?.state === 'recording' ? 'Enviar gravação' : 'Gravar áudio';
     listenButton.disabled = !listening && (!ready || !Recognition || Boolean(recording));
     listenButton.setAttribute('aria-pressed', String(Boolean(listening)));
+    activeListeningButton.hidden = !listening;
+    activeListeningButton.setAttribute('aria-pressed', String(Boolean(listening?.activeListening)));
     listenButton.title = Recognition
       ? 'Usa o reconhecimento de voz do navegador, que pode enviar o áudio ao seu serviço de voz'
       : 'Reconhecimento de voz indisponível neste navegador';
@@ -90,6 +94,7 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     const session = listening;
     listening = undefined;
     clearTimeout(session.timer);
+    clearTimeout(session.wakeTimer);
     session.playback.close();
     session.recognition?.abort();
     status.textContent = message;
@@ -207,29 +212,74 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     controlsChanged();
   });
 
-  const hint = 'Escuta ativa. Diga “Sherlock” seguido do pedido. O navegador pode enviar o áudio ao serviço de voz.';
+  function showHint(session) {
+    status.textContent = session.activeListening
+      ? 'Escuta Ativa ligada. As falas reconhecidas viram contexto para quando você chamar “Sherlock”. O navegador pode usar um serviço de voz.'
+      : 'Diga “Sherlock” seguido do pedido. O navegador pode usar um serviço de voz.';
+  }
 
-  function resumeListening(session, message = hint) {
+  function pauseRecognition(session) {
+    clearTimeout(session.timer);
+    const recognition = session.recognition;
+    session.recognition = undefined;
+    recognition?.abort();
+  }
+
+  function resumeListening(session, message) {
     if (listening !== session) return;
     session.replying = false;
-    status.textContent = message;
+    if (message) status.textContent = message;
+    else showHint(session);
     indicate('waiting', 'Retomando escuta…');
     session.timer = setTimeout(() => listen(session), 350);
     update();
   }
 
-  function reply(answer) {
-    const session = listening;
-    if (!session) return;
-    clearTimeout(session.timer);
+  function reply(answer, session) {
+    if (!session || listening !== session) return;
+    clearTimeout(session.wakeTimer);
+    session.wakeTimer = undefined;
     session.replying = true;
-    const previous = session.recognition;
-    session.recognition = undefined;
-    previous?.abort();
+    pauseRecognition(session);
     indicate('waiting', 'Preparando voz…');
     status.textContent = 'Microfone pausado durante a resposta.';
     update();
-    session.playback.read(answer, (message) => resumeListening(session, message));
+    const playback = session.playback.begin((message) => resumeListening(session, message));
+    playback.append(answer);
+    playback.finish();
+  }
+
+  function rememberSpeech(session, text) {
+    const combined = session.transcript ? session.transcript + '\n' + text : text;
+    session.transcript = combined.slice(-maxContextLength);
+  }
+
+  function handleSpeech(session, text) {
+    if (!text) return;
+    const match = text.match(commandPattern);
+    if (!match && !session.wakeTimer) {
+      if (session.activeListening) rememberSpeech(session, text);
+      return;
+    }
+
+    const command = match ? match[1].trim() : text;
+    clearTimeout(session.wakeTimer);
+    session.wakeTimer = undefined;
+    if (!canSend()) {
+      status.textContent = 'Aguarde a resposta e repita o pedido.';
+    } else if (!command) {
+      status.textContent = 'Sherlock ouviu seu chamado. Faça a pergunta.';
+      session.wakeTimer = setTimeout(() => {
+        session.wakeTimer = undefined;
+        if (listening === session && canSend()) reply('Estou ouvindo. Como posso ajudar?', session);
+      }, 6000);
+    } else if (command.length > 4000) {
+      status.textContent = 'Faça um pedido mais curto.';
+    } else {
+      showHint(session);
+      void sendMessage(command, { voiceSession: session, listeningContext: session.transcript });
+    }
+    if (command && session.activeListening) rememberSpeech(session, text);
   }
 
   function listen(session) {
@@ -246,11 +296,11 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
         indicate('waiting', 'Iniciando escuta…');
         recognition.start();
       } catch {
-        stopListening('Não foi possível iniciar a escuta ativa.');
+        stopListening('Não foi possível iniciar o chat por voz.');
       }
     }
     recognition.onaudiostart = recognition.onspeechend = () => {
-      if (active()) indicate('listening', 'Ouvindo');
+      if (active()) indicate('listening', session.activeListening ? 'Escuta Ativa ligada' : 'Ouvindo');
     };
     recognition.onspeechstart = () => {
       if (active()) indicate('speaking', 'Voz detectada');
@@ -263,28 +313,19 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
       for (let index = event.resultIndex; index < event.results.length; index++) {
         const result = event.results[index];
         if (!result.isFinal) continue;
-        const match = result[0].transcript.trim().match(commandPattern);
-        if (!match) continue;
-        const command = match[1].trim();
-        if (!command) status.textContent = 'Diga “Sherlock” e o pedido na mesma frase.';
-        else if (command.length > 4000) status.textContent = 'Faça um pedido mais curto.';
-        else if (!canSend()) status.textContent = 'Aguarde a resposta e repita o pedido.';
-        else {
-          status.textContent = hint;
-          void sendMessage(command);
-        }
+        handleSpeech(session, result[0].transcript.trim());
       }
     };
     recognition.onerror = ({ error }) => {
       if (!active() || error === 'no-speech') return;
       stopListening(['not-allowed', 'service-not-allowed'].includes(error)
-        ? 'A escuta ativa precisa de permissão para usar o microfone e o serviço de voz do navegador.'
+        ? 'O chat por voz precisa de permissão para usar o microfone e o serviço de voz do navegador.'
         : 'O reconhecimento de voz foi interrompido. Ative a escuta novamente.');
     };
     recognition.onend = () => {
       if (!active()) return;
       session.shortRuns = Date.now() - session.started < 1500 ? session.shortRuns + 1 : 0;
-      if (session.shortRuns >= 3) stopListening('O navegador encerrou a escuta ativa. Ative-a novamente.');
+      if (session.shortRuns >= 3) stopListening('O navegador encerrou o chat por voz. Ative-o novamente.');
       else session.timer = setTimeout(start, 300);
     };
     start();
@@ -292,12 +333,30 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
 
   listenButton.addEventListener('click', () => {
     if (listening) {
-      stopListening('Escuta ativa desativada.');
+      stopListening('Chat por voz desligado.');
       return;
     }
-    listening = { shortRuns: 0, playback: createPlayback(meter, indicate) };
-    status.textContent = hint;
+    listening = { shortRuns: 0, activeListening: false, transcript: '', playback: createPlayback(meter, indicate) };
+    listening.playback.preload();
+    showHint(listening);
     listen(listening);
+    update();
+  });
+
+  activeListeningButton.addEventListener('click', () => {
+    if (!listening) return;
+    listening.activeListening = !listening.activeListening;
+    listening.transcript = '';
+    clearTimeout(listening.wakeTimer);
+    listening.wakeTimer = undefined;
+    showHint(listening);
+    if (!listening.replying) {
+      const session = listening;
+      pauseRecognition(session);
+      session.shortRuns = 0;
+      session.timer = setTimeout(() => listen(session), 350);
+      indicate('waiting', 'Retomando escuta…');
+    }
     update();
   });
 
