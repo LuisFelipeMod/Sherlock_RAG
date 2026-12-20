@@ -267,7 +267,7 @@ export function createChat({ request, dates, onOpenNote }) {
         placeholder = 'Nenhum modelo configurado';
         providerStatus.textContent = plan.enabled
           ? 'Conecte seu plano ChatGPT ou configure uma chave de API no servidor.'
-          : 'Configure OPENAI_API_KEY ou ANTHROPIC_API_KEY no servidor para ativar o chat.';
+          : 'Configure OPENAI_API_KEY, ANTHROPIC_API_KEY ou GEMINI_API_KEY no servidor para ativar o chat.';
       }
       if (planMessage) {
         providerStatus.textContent = planMessage;

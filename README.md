@@ -7,7 +7,7 @@ flowchart LR
   U["Painel no celular ou computador"] --> S["Serviço privado"]
   C["Codex, Claude e Grok"] -->|MCP de leitura| S
   S --> B["SQLite em volume persistente"]
-  S -->|Chat em /chat| L["API da OpenAI ou da Anthropic"]
+  S -->|Chat em /chat| L["APIs da OpenAI, Anthropic e Google"]
 ```
 
 A primeira versão busca palavras-chave em português e ignora diferenças de acentuação. Cada resultado inclui o título, a fonte informada e a data da última edição. A IA escolhida gera as respostas e decide quando consultar a base. O painel de notas e o MCP funcionam sem chave de API de modelo.
@@ -37,7 +37,7 @@ Use **Raciocínio** para escolher **Baixo**, **Médio** ou **Alto** para a próx
 
 ### Usar o plano ChatGPT
 
-Abra **Chat → Conectar ChatGPT → Continuar com ChatGPT** e autorize o uso do plano. Na volta, **Modelo de IA** lista os modelos que sua conta disponibiliza ao Sherlock. Escolha uma opção **Plano ChatGPT** para usar a franquia da assinatura. A autorização fica associada ao dispositivo do painel. **Desconectar ChatGPT** remove essa conexão. As opções **OpenAI** e **Claude** usam as chaves de API do servidor.
+Abra **Chat → Conectar ChatGPT → Continuar com ChatGPT** e autorize o uso do plano. Na volta, **Modelo de IA** lista os modelos que sua conta disponibiliza ao Sherlock. Escolha uma opção **Plano ChatGPT** para usar a franquia da assinatura. A autorização fica associada ao dispositivo do painel. **Desconectar ChatGPT** remove essa conexão. As opções **OpenAI**, **Claude** e **Gemini** usam as chaves de API do servidor.
 
 Na instalação local, o retorno da autorização usa `http://127.0.0.1:8787/auth/chatgpt/callback` (ou a porta configurada). Abra o chat no computador que executa o servidor. Use uma janela normal do navegador para manter sua sessão após fechar o aplicativo. [Integração local que usa o plano ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
 
@@ -51,6 +51,7 @@ Para habilitar em um domínio HTTPS hospedado, o operador precisa de um cliente 
    | --- | --- | --- | --- |
    | OpenAI | `OPENAI_API_KEY` | `gpt-6.2-sol` | `SHERLOCK_OPENAI_MODEL` |
    | Claude | `ANTHROPIC_API_KEY` | `claude-sonnet-5-5` | `SHERLOCK_ANTHROPIC_MODEL` |
+   | Gemini | `GEMINI_API_KEY` | `gemini-3.8-flash` | `SHERLOCK_GEMINI_MODEL` |
 
 2. Reinicie o serviço. Acesse `/chat` no domínio do Sherlock ([chat local](http://127.0.0.1:8787/chat)) e entre com a chave de administração. Em **Modelo de IA**, escolha um dos modelos disponíveis. Digite “Quais projetos estão registrados na minha base?” e clique em **Enviar**.
 3. Quando houver resultados da base, expanda a contagem de notas consultadas abaixo da resposta. Cada item mostra o título, a fonte informada e a data de atualização. Clique no título para ler a nota e use **Voltar à conversa** para retomar o chat.
@@ -58,7 +59,9 @@ Para habilitar em um domínio HTTPS hospedado, o operador precisa de um cliente 
 
 Se o seletor mostrar **Nenhum modelo configurado**, confira a chave do provedor no ambiente do servidor, reinicie o serviço e clique em **Recarregar modelos**.
 
-O chat usa chaves de API da [OpenAI](https://developers.openai.com/api/docs/quickstart) e da [Anthropic](https://platform.claude.com/docs/en/api/overview), que ficam no servidor. Para usar um modelo específico do Codex, configure `SHERLOCK_OPENAI_MODEL` com um identificador disponível na sua conta que aceite a Responses API e chamadas de função. A integração do aplicativo Codex pelo endereço MCP continua disponível na seção **Conectar as IAs**.
+O chat usa chaves de API da OpenAI, da Anthropic ou do Google. As chaves ficam no servidor. Para usar um modelo específico do Codex, configure `SHERLOCK_OPENAI_MODEL` com um identificador disponível na sua conta que aceite a Responses API e chamadas de função. A integração do aplicativo Codex pelo endereço MCP continua disponível na seção **Conectar as IAs**. [OpenAI](https://developers.openai.com/api/docs/quickstart) · [Anthropic](https://platform.claude.com/docs/en/api/overview)
+
+Para usar o Gemini, crie uma chave no Google AI Studio e configure `GEMINI_API_KEY`. Se quiser trocar o modelo padrão, use `SHERLOCK_GEMINI_MODEL` com um modelo que aceite chamadas de função pela Interactions API. Depois de reiniciar o Sherlock, escolha **Gemini** em **Modelo de IA** no Chat. [Chaves da API Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Modelos Gemini](https://ai.google.dev/gemini-api/docs/models)
 
 O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memória. Mesmo com o Sherlock rodando só em `127.0.0.1`, o provedor escolhido recebe a pergunta, até seis trocas anteriores e o resultado das ferramentas de leitura que solicitar. Ao enviar a primeira mensagem após trocar de provedor, o novo modelo recebe o histórico recente. Use **Nova conversa** para começar sem esse contexto. Ao navegar entre **Minha base** e **Chat** na mesma aba, você continua conectado. Recarregar a página limpa a conversa e preserva a autenticação enquanto a sessão estiver válida.
 

@@ -10,7 +10,7 @@ const turn = z.discriminatedUnion('role', [
   z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(8000) }),
 ]);
 const chatInput = z.object({
-  provider: z.union([z.enum(['openai', 'anthropic']), z.string().regex(/^chatgpt:[a-zA-Z0-9._-]{1,150}$/)]),
+  provider: z.union([z.enum(['openai', 'anthropic', 'gemini']), z.string().regex(/^chatgpt:[a-zA-Z0-9._-]{1,150}$/)]),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   voice: z.boolean().optional(),
   messages: z.array(turn).min(1).max(13).refine((messages) =>
@@ -28,7 +28,7 @@ class ChatError extends Error {
   }
 }
 
-async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents }) {
+async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents } = {}) {
   const response = await fetchModel(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -197,6 +197,53 @@ function anthropic({ key, model }, fetchModel) {
   };
 }
 
+function gemini({ key, model }, fetchModel) {
+  return {
+    id: 'gemini', label: 'Gemini', model,
+    async complete({ history, instructions, tools, effort, signal }) {
+      const { steps, status } = await post(fetchModel, 'https://generativelanguage.googleapis.com/v1beta/interactions', {
+        'x-goog-api-key': key,
+        'Api-Revision': '2026-05-20',
+      }, {
+        model,
+        store: false,
+        system_instruction: instructions,
+        input: history.map((step) => step.role ? {
+          type: step.role === 'user' ? 'user_input' : 'model_output',
+          content: [{ type: 'text', text: step.content }],
+        } : step),
+        tools: tools.map(({ name, description, inputSchema }) => ({ type: 'function', name, description, parameters: inputSchema })),
+        generation_config: {
+          max_output_tokens: maxOutputTokens,
+          ...(effort ? { thinking_level: effort } : {}),
+        },
+      }, signal);
+      if (!Array.isArray(steps) || !['completed', 'requires_action'].includes(status)) {
+        throw new ChatError(502, 'O Gemini retornou uma resposta incompleta.');
+      }
+      const calls = steps.filter(({ type }) => type === 'function_call');
+      if ((status === 'requires_action' && !calls.length) ||
+          calls.some(({ id, name }) => typeof id !== 'string' || !id || typeof name !== 'string' || !name)) {
+        throw new ChatError(502, 'O Gemini retornou uma chamada de ferramenta incompleta.');
+      }
+      const text = steps.filter(({ type }) => type === 'model_output').flatMap(({ content }) =>
+        (content ?? []).filter(({ type, text }) => type === 'text' && typeof text === 'string').map(({ text }) => text),
+      ).join('\n');
+      return {
+        text, calls,
+        // Stateless tool rounds must replay Gemini's steps, including thought signatures.
+        append: (results) => history.push(...steps, ...results.map(({ id, name, content, isError }) => ({
+          type: 'function_result',
+          name,
+          call_id: id,
+          result: [{ type: 'text', text: content }],
+          ...(isError ? { is_error: true } : {}),
+        }))),
+      };
+    },
+  };
+}
+
 const invalidCall = { content: 'Ferramenta ou argumentos inválidos.', isError: true };
 const toolArguments = z.record(z.string(), z.unknown());
 
@@ -254,6 +301,7 @@ async function answer(memoryServer, provider, { messages, effort, voice }, signa
       if (remaining < 0) throw new ChatError(502, 'A consulta atingiu o limite de chamadas à memória. Faça uma pergunta mais específica.');
       const results = await Promise.all(calls.map(async (call) => ({
         id: call.id,
+        name: call.name,
         ...await callMemory(client, tools, call, sources, signal),
       })));
       append(results);
@@ -314,6 +362,7 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
   const providers = [
     config.openai?.key && openai(config.openai, fetchModel),
     config.anthropic?.key && anthropic(config.anthropic, fetchModel),
+    config.gemini?.key && gemini(config.gemini, fetchModel),
   ].filter(Boolean);
 
   registerTranscription(api, config.openai?.key, fetchModel);

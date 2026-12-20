@@ -246,6 +246,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     chat: {
       openai: { key: process.env.OPENAI_API_KEY?.trim(), model: process.env.SHERLOCK_OPENAI_MODEL?.trim() || 'gpt-6.2-sol' },
       anthropic: { key: process.env.ANTHROPIC_API_KEY?.trim(), model: process.env.SHERLOCK_ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5' },
+      gemini: { key: process.env.GEMINI_API_KEY?.trim(), model: process.env.SHERLOCK_GEMINI_MODEL?.trim() || 'gemini-3.8-flash' },
     },
     mcpTokens: (process.env.RAG_MCP_TOKENS ?? '').split(',').map((token) => token.trim()).filter(Boolean),
     mcpWriteTokens: (process.env.RAG_MCP_WRITE_TOKENS ?? '').split(',').map((token) => token.trim()).filter(Boolean),

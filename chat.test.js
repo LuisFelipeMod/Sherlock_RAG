@@ -125,6 +125,89 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
   }
 });
 
+test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem estado', async () => {
+  const store = openStore(':memory:');
+  const note = store.save({ title: 'Projeto teste', body: 'Automação com Python.', category: 'projeto', source: 'Nota local' });
+  const steps = [
+    { type: 'thought', signature: 'assinatura-simulada' },
+    { type: 'function_call', id: 'call_search', name: 'buscar_memoria', arguments: { query: 'Python' } },
+    { type: 'function_call', id: 'call_invalid', name: 'ler_memoria', arguments: { id: 0 } },
+  ];
+  const messages = [
+    { role: 'user', content: 'Olá' },
+    { role: 'assistant', content: 'Em que posso ajudar?' },
+    { role: 'user', content: 'Quais projetos usam Python?' },
+  ];
+  const input = messages.map(({ role, content }) => ({
+    type: role === 'user' ? 'user_input' : 'model_output',
+    content: [{ type: 'text', text: content }],
+  }));
+  let calls = 0;
+  const fetchModel = async (url, { method, headers, body, signal, redirect }) => {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(method, 'POST');
+    assert.equal(redirect, 'error');
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal(headers['x-goog-api-key'], 'chave-gemini-teste');
+    assert.equal(headers['Api-Revision'], '2026-05-20');
+    const request = JSON.parse(body);
+    assert.equal(request.model, 'gemini-3.8-flash');
+    assert.equal(request.store, false);
+    assert.equal(request.previous_interaction_id, undefined);
+    assert.equal(request.generation_config.thinking_level, 'high');
+    assert.match(request.system_instruction, /consulte as ferramentas/);
+    assert.deepEqual(request.tools.map(({ name }) => name), [
+      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo',
+    ]);
+    assert.equal(request.tools[0].parameters.properties.query.type, 'string');
+    if (++calls === 1) {
+      assert.deepEqual(request.input, input);
+      return Response.json({ status: 'requires_action', steps });
+    }
+    assert.deepEqual(request.input.slice(0, 6), [...input, ...steps]);
+    const [found, rejected] = request.input.slice(6);
+    assert.equal(found.type, 'function_result');
+    assert.equal(found.call_id, 'call_search');
+    assert.equal(found.name, 'buscar_memoria');
+    assert.equal(JSON.parse(found.result[0].text)[0].id, note.id);
+    assert.equal(rejected.call_id, 'call_invalid');
+    assert.equal(rejected.is_error, true);
+    return Response.json({ status: 'completed', steps: [
+      { type: 'thought', signature: 'outra-assinatura' },
+      { type: 'model_output', content: [{ type: 'text', text: 'Seu projeto usa Python.' }] },
+    ] });
+  };
+
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: [mcpToken], port, fetchModel,
+      chat: { gemini: { key: 'chave-gemini-teste', model: 'gemini-3.8-flash' } },
+    }));
+    const base = `http://127.0.0.1:${port}/api/chat`;
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const providers = await fetch(base + '/providers', { headers }).then((response) => response.json());
+    assert.deepEqual(providers, [{ id: 'gemini', label: 'Gemini', model: 'gemini-3.8-flash' }]);
+    const audio = await fetch(base + '/audio', { headers }).then((response) => response.json());
+    assert.deepEqual(audio, { enabled: false });
+    const response = await fetch(base, {
+      method: 'POST', headers, body: JSON.stringify({ provider: 'gemini', effort: 'high', messages }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      answer: 'Seu projeto usa Python.',
+      sources: [{ id: note.id, title: note.title, source: note.source, updatedAt: note.updatedAt }],
+    });
+    assert.equal(calls, 2);
+  } finally {
+    await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
+
 test('o chat transcreve áudio autenticado sem usar o provedor de conversa', async () => {
   const store = openStore(':memory:');
   const http = createServer();
