@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { forwardPlanLimits, PlanError } from './plan.js';
 import { EventSourceParserStream } from 'eventsource-parser/stream';
 import { z } from 'zod';
+import express from 'express';
 
 const turn = z.discriminatedUnion('role', [
   z.object({ role: z.literal('user'), content: z.string().trim().min(1).max(12_000) }),
@@ -207,12 +208,60 @@ async function answer(memoryServer, provider, messages, effort, signal) {
   }
 }
 
+const audioExtensions = new Map(Object.entries({
+  'audio/flac': 'flac',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/webm': 'webm',
+  'video/mp4': 'mp4',
+}));
+
+function registerTranscription(api, key, fetchModel) {
+  api.get('/chat/audio', (_req, res) => res.json({ enabled: Boolean(key) }));
+  api.post('/chat/audio', express.raw({ type: [...audioExtensions.keys()], limit: '10mb', inflate: false }),
+    async (req, res) => {
+      if (!key) return res.status(503).json({ error: 'Configure OPENAI_API_KEY no servidor para enviar áudio.' });
+      const type = req.get('content-type')?.split(';')[0].trim().toLowerCase();
+      const extension = audioExtensions.get(type);
+      if (!extension || !Buffer.isBuffer(req.body) || !req.body.length) {
+        return res.status(400).json({ error: 'Selecione um arquivo de áudio válido.' });
+      }
+      const body = new FormData();
+      body.set('model', 'gpt-transcribe');
+      body.set('file', new Blob([req.body], { type }), `audio.${extension}`);
+      const disconnect = new AbortController();
+      const timeout = AbortSignal.timeout(60_000);
+      res.once('close', () => disconnect.abort());
+      try {
+        const response = await fetchModel('https://api.openai.com/v1/audio/transcriptions', {
+          method: 'POST', headers: { Authorization: `Bearer ${key}` }, body, redirect: 'error',
+          signal: AbortSignal.any([disconnect.signal, timeout]),
+        });
+        if (response.status === 400) return res.status(400).json({ error: 'A OpenAI não conseguiu ler o áudio. Tente outro arquivo.' });
+        if (response.status === 429) return res.status(429).json({ error: 'O limite de transcrição da OpenAI foi atingido. Confira a cota da API.' });
+        if (!response.ok) throw new Error('Falha na transcrição');
+        const { text } = await response.json();
+        const transcript = typeof text === 'string' ? text.trim() : '';
+        if (!transcript) return res.status(422).json({ error: 'Nenhuma fala foi identificada no áudio.' });
+        if (transcript.length > 4000) return res.status(422).json({ error: 'A transcrição ultrapassa 4.000 caracteres. Envie um áudio mais curto.' });
+        if (!res.destroyed) res.json({ transcript });
+      } catch {
+        if (res.destroyed) return;
+        if (timeout.aborted) return res.status(504).json({ error: 'A transcrição demorou demais. Tente novamente.' });
+        res.status(502).json({ error: 'A transcrição está indisponível. Confira a chave e o acesso à API da OpenAI.' });
+      }
+    });
+}
+
 export function registerChat(api, { plan, createMemoryServer, config = {}, fetchModel = fetch }) {
   const providers = [
     config.openai?.key && openai(config.openai, fetchModel),
     config.anthropic?.key && anthropic(config.anthropic, fetchModel),
   ].filter(Boolean);
 
+  registerTranscription(api, config.openai?.key, fetchModel);
   api.get('/chat/providers', (_req, res) => res.json(providers.map(({ id, label, model }) => ({ id, label, model }))));
   api.post('/chat', async (req, res) => {
     const { provider: id, messages, effort } = chatInput.parse(req.body);

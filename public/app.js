@@ -402,9 +402,13 @@ function renderRoute() {
   const showDevices = /^\/dispositivos\/?$/i.test(location.pathname);
   const active = showChat ? chatTab : showDevices ? devicesTab : memoryTab;
   document.title = 'Sherlock · ' + (active === memoryTab ? 'Memória pessoal' : active.textContent);
-  if (!showChat) chat.restoreSize();
   memoryView.hidden = showChat || showDevices;
   byId('chat-panel').hidden = !showChat;
+  if (showChat) chat.updateControls();
+  else {
+    chat.restoreSize();
+    chat.stopVoice();
+  }
   setReading(false);
   byId('devices-view').hidden = !showDevices;
   for (const tab of [memoryTab, chatTab, devicesTab]) {

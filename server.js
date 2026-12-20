@@ -195,6 +195,23 @@ export function createApp(store, {
   });
   app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
   app.get(['/chat', '/dispositivos'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
+  // Keep model downloads and WebAssembly permissions confined to the speech worker.
+  app.get(['/chat-transcribe.js', '/chat-synthesize.js'], (req, res) => {
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co");
+    res.sendFile(fileURLToPath(new URL('./public' + req.path, import.meta.url)));
+  });
+  for (const asset of ['transformers.min.js', 'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm']) {
+    const path = fileURLToPath(new URL('./node_modules/@huggingface/transformers/dist/' + asset, import.meta.url));
+    app.get('/speech/' + asset, (_req, res) => res.sendFile(path));
+  }
+  for (const asset of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+    const path = fileURLToPath(new URL('./node_modules/onnxruntime-web/dist/' + asset, import.meta.url));
+    app.get('/speech/' + asset, (_req, res) => res.sendFile(path));
+  }
+  for (const asset of ['espeak-ng.js', 'espeak-ng.data', 'COPYING']) {
+    const path = fileURLToPath(new URL('./node_modules/@echogarden/espeak-ng-emscripten/' + asset, import.meta.url));
+    app.get('/speech/' + asset, (_req, res) => res.sendFile(path));
+  }
   app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url)), { dotfiles: 'deny' }));
   app.use((req, res) => res.status(404).json({ error: 'Endereço não encontrado.' }));
   app.use((error, _req, res, next) => {

@@ -1,4 +1,7 @@
+import { createChatVoice } from './chat-voice.js';
+
 const preferenceKey = 'sherlock.hiddenChatModels';
+const selectedModelKey = 'sherlock.selectedChatModel';
 const modelKey = ({ id, model }) => id.startsWith('chatgpt:') ? id : `${id}:${model}`;
 const modelLabel = ({ label, model }) => `${label} · ${model}`;
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
@@ -11,6 +14,14 @@ function readHiddenModels() {
     // The filter can still work for this tab when browser storage is unavailable.
   }
   return new Set();
+}
+
+function readSelectedModel() {
+  try {
+    return window.localStorage.getItem(selectedModelKey);
+  } catch {
+    return null;
+  }
 }
 
 export function createChat({ request, dates, onOpenNote }) {
@@ -49,6 +60,12 @@ export function createChat({ request, dates, onOpenNote }) {
   let loaded = false;
   let catalog = [];
   let hiddenModels = readHiddenModels();
+  let selectedModel = readSelectedModel();
+  const canSend = () => Boolean(provider.value) && !pending && !panel.hidden;
+  const voice = createChatVoice({
+    request, canSend, sendMessage, controlsChanged: updateControls,
+    usesPlan: () => provider.value.startsWith('chatgpt:'),
+  });
 
   function visibleModels() {
     const visible = catalog.filter((model) => !hiddenModels.has(modelKey(model)));
@@ -121,17 +138,19 @@ export function createChat({ request, dates, onOpenNote }) {
   });
 
   function updateControls() {
-    for (const button of [planLogin, planSwitch, planRemove]) button.disabled = Boolean(modelRequest || pending);
-    provider.disabled = !loaded || Boolean(pending);
-    manageModels.disabled = !loaded || Boolean(modelRequest || pending);
-    effort.disabled = !loaded || !provider.value || Boolean(pending);
-    send.disabled = !provider.value || Boolean(pending);
+    for (const button of [planLogin, planSwitch, planRemove]) button.disabled = Boolean(modelRequest || pending) || voice.busy;
+    provider.disabled = !loaded || Boolean(pending) || voice.busy;
+    manageModels.disabled = !loaded || Boolean(modelRequest || pending) || voice.busy;
+    effort.disabled = !loaded || !provider.value || Boolean(pending) || voice.busy;
+    send.disabled = !provider.value || Boolean(pending) || voice.busy;
     input.disabled = !provider.value;
-    newChat.disabled = !history.length && !pending;
+    newChat.disabled = !history.length && !pending && !voice.busy;
     for (const example of examples) example.disabled = !provider.value;
+    voice.update();
   }
 
   function resetConversation() {
+    voice.stop();
     pending?.abort();
     pending = undefined;
     history = [];
@@ -215,9 +234,12 @@ export function createChat({ request, dates, onOpenNote }) {
           });
         } catch (failure) { planMessage = failure.message; }
       }
-      const [options, plan] = await Promise.all(['/chat/providers', '/chat/plan'].map(async (path) =>
-        (await request(path, opts)).json()));
+      const [options, plan, audio] = await Promise.all([
+        ...['/chat/providers', '/chat/plan'].map(async (path) => (await request(path, opts)).json()),
+        request('/chat/audio', opts).then((response) => response.json()).catch(() => ({ enabled: false })),
+      ]);
       if (modelRequest !== controller) return;
+      voice.setApiAvailable(audio.enabled);
       planSettings.hidden = !plan.enabled;
       planUsage.hidden = !plan.connected;
       renderPlanUsage();
@@ -251,7 +273,9 @@ export function createChat({ request, dates, onOpenNote }) {
         providerStatus.textContent = planMessage;
         if (options.length) placeholder = 'Escolha como usar a IA';
       }
-      renderProviders({ selected: '', placeholder });
+      selectedModel = readSelectedModel() ?? selectedModel;
+      const saved = visibleModels().find((model) => modelKey(model) === selectedModel);
+      renderProviders({ selected: saved?.id ?? '', placeholder: saved ? undefined : placeholder });
       retry.hidden = Boolean(options.length) && !planMessage;
       loaded = Boolean(options.length);
     } catch (failure) {
@@ -275,6 +299,7 @@ export function createChat({ request, dates, onOpenNote }) {
     modelRequest = undefined;
     loaded = false;
     catalog = [];
+    voice.setApiAvailable(false);
     modelsList.replaceChildren();
     modelsError.textContent = '';
     planUsage.hidden = true;
@@ -289,17 +314,20 @@ export function createChat({ request, dates, onOpenNote }) {
     resetConversation();
   }
 
-  form.addEventListener('submit', async (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const content = input.value.trim();
-    if (!content || !provider.value || pending) return;
+    if (!voice.busy) void sendMessage(input.value.trim(), { fromInput: true });
+  });
+
+  async function sendMessage(content, { fromInput = false } = {}) {
+    if (!content || !canSend()) return;
 
     const user = { role: 'user', content };
     const usesPlan = provider.value.startsWith('chatgpt:');
     const controller = new AbortController();
     pending = controller;
     const item = renderMessage(user.role, content);
-    input.value = '';
+    if (fromInput) input.value = '';
     status.textContent = 'Sherlock está preparando a resposta…';
     error.textContent = '';
     updateControls();
@@ -317,6 +345,7 @@ export function createChat({ request, dates, onOpenNote }) {
       renderMessage('assistant', answer, sources);
       history = [...history, user, { role: 'assistant', content: answer.slice(0, 8000) }].slice(-12);
       status.textContent = 'Resposta recebida.';
+      voice.reply(answer);
     } catch (failure) {
       if (pending !== controller) return;
       if (usesPlan && failure.headers) renderPlanUsage(failure.headers);
@@ -331,9 +360,20 @@ export function createChat({ request, dates, onOpenNote }) {
         updateControls();
       }
     }
-  });
+  }
 
-  provider.addEventListener('change', updateControls);
+  provider.addEventListener('change', () => {
+    const selected = catalog.find((model) => model.id === provider.value);
+    if (selected) {
+      selectedModel = modelKey(selected);
+      try {
+        window.localStorage.setItem(selectedModelKey, selectedModel);
+      } catch {
+        // Keep the selection for this tab when storage is unavailable.
+      }
+    }
+    updateControls();
+  });
   manageModels.addEventListener('click', () => {
     const visible = new Set(visibleModels().map(modelKey));
     modelsList.replaceChildren(...catalog.map((model) => {
@@ -372,7 +412,7 @@ export function createChat({ request, dates, onOpenNote }) {
     modelsDialog.close();
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !window.matchMedia('(pointer: fine)').matches) return;
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!send.disabled && input.value.trim()) form.requestSubmit(send);
   });
@@ -419,5 +459,5 @@ export function createChat({ request, dates, onOpenNote }) {
   });
   updateControls();
 
-  return { loadProviders, endSession, restoreSize };
+  return { loadProviders, endSession, restoreSize, stopVoice: voice.stop, updateControls };
 }

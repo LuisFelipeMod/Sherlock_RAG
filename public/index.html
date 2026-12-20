@@ -194,9 +194,21 @@
         <form id="chat-form" class="chat-form">
           <p id="chat-status" role="status"></p>
           <p id="chat-error" class="error" role="alert"></p>
+          <div class="chat-voice actions" role="group" aria-label="Áudio">
+            <span id="voice-meter" data-state="off" role="status">
+              <span class="voice-orb" aria-hidden="true"></span>
+              <span id="voice-label">Microfone desligado</span>
+            </span>
+            <button id="chat-audio-file" type="button" disabled>Anexar áudio</button>
+            <input id="chat-audio-input" type="file" accept="audio/*,.mp4,.webm,.m4a,.mpga" hidden>
+            <button id="chat-record" type="button" disabled>Gravar áudio</button>
+            <button id="chat-listen" type="button" aria-pressed="false" disabled>Escuta ativa</button>
+            <button id="chat-voice-cancel" type="button" hidden>Cancelar</button>
+          </div>
+          <p id="chat-voice-status" class="chat-voice-status" role="status"></p>
           <div class="chat-compose">
             <label for="chat-input" class="sr-only">Mensagem</label>
-            <textarea id="chat-input" required rows="2" maxlength="12000" placeholder="Escreva uma mensagem…"></textarea>
+            <textarea id="chat-input" required rows="2" maxlength="12000" enterkeyhint="send" placeholder="Escreva uma mensagem…"></textarea>
             <button id="chat-send" class="primary" type="submit" aria-label="Enviar" title="Enviar" disabled>
               <span aria-hidden="true">↑</span>
             </button>

@@ -124,3 +124,48 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     store.close();
   }
 });
+
+test('o chat transcreve áudio autenticado sem usar o provedor de conversa', async () => {
+  const store = openStore(':memory:');
+  const http = createServer();
+  let calls = 0;
+  const audio = new Uint8Array([1, 2, 3]);
+  let transcription = '  Quais projetos usam Python?  ';
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: [mcpToken], port,
+      chat: { openai: { key: 'chave-openai-teste', model: 'modelo-do-chat' } },
+      fetchModel: async (url, { body, headers }) => {
+        calls++;
+        assert.equal(url, 'https://api.openai.com/v1/audio/transcriptions');
+        assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
+        assert.equal(body.get('model'), 'gpt-transcribe');
+        const file = body.get('file');
+        assert.equal(file.name, 'audio.webm');
+        assert.equal(file.type, 'audio/webm');
+        assert.deepEqual(new Uint8Array(await file.arrayBuffer()), audio);
+        return Response.json({ text: transcription });
+      },
+    }));
+    const url = `http://127.0.0.1:${port}/api/chat/audio`;
+    const Authorization = `Bearer ${adminToken}`;
+    const send = (headers) => fetch(url, { method: 'POST', headers, body: audio });
+    assert.equal((await send({ 'Content-Type': 'audio/webm' })).status, 401);
+    const availability = await fetch(url, { headers: { Authorization } });
+    assert.deepEqual(await availability.json(), { enabled: true });
+    assert.equal((await send({ Authorization, 'Content-Type': 'text/plain' })).status, 400);
+    assert.equal(calls, 0);
+    const response = await send({ Authorization, 'Content-Type': 'audio/webm; codecs=opus' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { transcript: 'Quais projetos usam Python?' });
+    transcription = ' ';
+    assert.equal((await send({ Authorization, 'Content-Type': 'audio/webm' })).status, 422);
+    assert.equal(calls, 2);
+  } finally {
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
