@@ -45,7 +45,7 @@ test('indexa, persiste e atualiza trechos em conjunto com a nota', () => {
 
 test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', async () => {
   const key = () => randomBytes(32).toString('base64url');
-  const [adminToken, mcpToken] = [key(), key()];
+  const [adminToken, mcpToken, mcpWriteToken] = [key(), key(), key()];
   const headers = (token) => ({ Authorization: `Bearer ${token}` });
   const store = openStore(':memory:');
   const http = createServer();
@@ -53,13 +53,14 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
   try {
     await once(http, 'listening');
     const port = http.address().port;
-    http.on('request', createApp(store, { adminToken, mcpTokens: [mcpToken], port }));
+    http.on('request', createApp(store, { adminToken, mcpTokens: [mcpToken], mcpWriteTokens: [mcpWriteToken], port }));
     const base = `http://127.0.0.1:${port}`;
     const page = await fetch(base);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>Sherlock · Memória pessoal<\/title>/u);
     assert.equal((await fetch(`${base}/api/notes`)).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpToken) })).status, 401);
+    assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpWriteToken) })).status, 401);
     assert.equal((await fetch(`${base}/mcp`, { headers: headers(adminToken) })).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, {
       headers: { ...headers(adminToken), Origin: 'https://outro.example' },
@@ -83,6 +84,7 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     assert.equal(legacySearch.headers.get('Allow'), 'POST');
 
     const client = new Client({ name: 'teste-mcp', version: '1.0.0' });
+    const writeClient = new Client({ name: 'teste-mcp-escrita', version: '1.0.0' });
     try {
       const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: headers(mcpToken) } });
       await client.connect(transport);
@@ -95,11 +97,34 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       assert.equal(JSON.parse(result.content[0].text)[0].id, note.id);
       const detail = await client.callTool({ name: 'ler_memoria', arguments: { id: note.id } });
       assert.equal(JSON.parse(detail.content[0].text).body, example.body);
+
+      const newNote = { title: '  Registro de arquitetura  ', category: 'outro', body: 'Integração com Nebulosa.' };
+      const createCall = { name: 'criar_memoria', arguments: newNote };
+      assert.equal((await client.callTool(createCall)).isError, true);
+
+      await writeClient.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: headers(mcpWriteToken) },
+      }));
+      const availableTools = await writeClient.listTools();
+      const createTool = availableTools.tools.find(({ name }) => name === createCall.name);
+      assert.equal(createTool?.annotations.readOnlyHint, false);
+      const invalid = await writeClient.callTool({ ...createCall, arguments: { ...newNote, body: '  ' } });
+      assert.equal(invalid.isError, true);
+      const created = await writeClient.callTool(createCall);
+      assert.equal(created.isError ?? false, false);
+      const saved = JSON.parse(created.content[0].text);
+      assert.ok(saved.id > 0);
+      assert.equal(saved.title, newNote.title.trim());
+      assert.equal(saved.source, '');
+      const panelDetail = await fetch(`${base}/api/notes/${saved.id}`, { headers: headers(adminToken) });
+      assert.deepEqual(await panelDetail.json(), saved);
+      const indexed = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'Nebulosa' } });
+      assert.equal(JSON.parse(indexed.content[0].text)[0].id, saved.id);
     } finally {
-      await client.close();
+      await Promise.all([client.close(), writeClient.close()]);
     }
     const exported = await fetch(`${base}/api/export`, { headers: headers(adminToken) });
-    assert.equal((await exported.json()).notes.length, 1);
+    assert.equal((await exported.json()).notes.length, 2);
   } finally {
     if (http.listening) await new Promise((resolve) => http.close(resolve));
     store.close();
