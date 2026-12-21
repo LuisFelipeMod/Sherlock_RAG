@@ -22,6 +22,8 @@ markdown.renderer.rules.table_close = () => '</table></div>\n';
 
 const preferenceKey = 'sherlock.hiddenChatModels';
 const selectedModelKey = 'sherlock.selectedChatModel';
+const conversationPrefix = 'sherlock.conversation.';
+const activeConversationKey = 'sherlock.activeConversation';
 const modelKey = ({ id, model }) => id.startsWith('chatgpt:') ? id : `${id}:${model}`;
 const modelLabel = ({ label, model }) => `${label} · ${model}`;
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
@@ -68,20 +70,28 @@ export function createChat({ request, dates, onOpenNote }) {
   const planRemove = byId('plan-remove');
   const send = byId('chat-send');
   const newChat = byId('chat-new');
+  const historyDialog = byId('chat-history-dialog');
+  const historyList = byId('chat-history-list');
+  const deleteConversationTemplate = byId('chat-history-delete-template');
+  const historyStatus = byId('chat-history-status');
+  const clearHistory = byId('chat-history-clear');
   const messages = byId('chat-messages');
   const empty = byId('chat-empty');
   const examples = [...byId('chat-examples').querySelectorAll('button')];
   const status = byId('chat-status');
   const error = byId('chat-error');
 
-  let history = [];
+  let conversationId;
+  let conversationMessages = [];
+  let savedConversation;
+  let restored = false;
   let modelRequest;
   let pending;
   let loaded = false;
   let catalog = [];
   let hiddenModels = readHiddenModels();
   let selectedModel = readSelectedModel();
-  const canSend = () => Boolean(provider.value) && !pending && !panel.hidden;
+  const canSend = () => loaded && Boolean(provider.value) && !pending && !panel.hidden;
   const voice = createChatVoice({
     request, canSend, sendMessage, controlsChanged: updateControls,
     usesPlan: () => provider.value.startsWith('chatgpt:'),
@@ -128,6 +138,7 @@ export function createChat({ request, dates, onOpenNote }) {
 
   function restoreSize() {
     if (modelsDialog.open) modelsDialog.close();
+    if (historyDialog.open) historyDialog.close();
     setExpanded(false);
     if (document.fullscreenElement === panel) void document.exitFullscreen().catch(() => {});
   }
@@ -162,25 +173,164 @@ export function createChat({ request, dates, onOpenNote }) {
     provider.disabled = !loaded || Boolean(pending) || voice.busy;
     manageModels.disabled = !loaded || Boolean(modelRequest || pending) || voice.busy;
     effort.disabled = !loaded || !provider.value || Boolean(pending) || voice.busy;
-    send.disabled = !provider.value || Boolean(pending) || voice.busy;
-    input.disabled = !provider.value;
-    newChat.disabled = !history.length && !pending && !voice.busy;
+    send.disabled = !canSend() || voice.busy;
+    input.disabled = !loaded || !provider.value;
+    newChat.disabled = !conversationMessages.length && !pending && !voice.busy;
     for (const example of examples) example.disabled = !provider.value;
     voice.update();
   }
 
-  function resetConversation() {
+  function resetConversation({ preserveLast = false } = {}) {
     voice.stop();
     pending?.abort();
     pending = undefined;
-    history = [];
-    form.reset();
+    conversationId = undefined;
+    conversationMessages = [];
+    savedConversation = undefined;
+    try { window.sessionStorage.setItem(activeConversationKey, 'new'); } catch {}
+    if (!preserveLast) {
+      try { window.localStorage.removeItem(activeConversationKey); } catch {}
+    }
+    input.value = '';
     messages.replaceChildren();
     status.textContent = '';
     error.textContent = '';
     empty.hidden = false;
     updateControls();
   }
+
+  function conversations() {
+    const items = [];
+    for (let index = 0; index < window.localStorage.length; index++) {
+      const key = window.localStorage.key(index);
+      if (!key?.startsWith(conversationPrefix)) continue;
+      try {
+        const saved = window.localStorage.getItem(key);
+        const value = JSON.parse(saved);
+        if (value?.id === key.slice(conversationPrefix.length) && Array.isArray(value.messages) &&
+            value.messages.length > 0 && value.messages.length % 2 === 0 && value.messages.every((message, position) =>
+              message.role === (position % 2 ? 'assistant' : 'user') &&
+              typeof message.content === 'string' && (!message.sources || Array.isArray(message.sources)))) {
+          items.push({ ...value, saved });
+        }
+      } catch {
+        // Ignore incomplete or malformed records.
+      }
+    }
+    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function saveConversation() {
+    try {
+      if (savedConversation) {
+        const stored = window.localStorage.getItem(conversationPrefix + conversationId);
+        if (stored === null) {
+          resetConversation({ preserveLast: true });
+          return false;
+        }
+        // Keep both results when the same conversation was continued in another tab.
+        if (stored !== savedConversation) conversationId = undefined;
+      }
+      conversationId ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16)).join('-');
+      const value = { id: conversationId, updatedAt: Date.now(), messages: conversationMessages };
+      const saved = JSON.stringify(value);
+      window.localStorage.setItem(conversationPrefix + conversationId, saved);
+      savedConversation = saved;
+      window.localStorage.setItem(activeConversationKey, conversationId);
+    } catch {
+      error.textContent = 'Não foi possível salvar a conversa neste navegador.';
+    }
+    try { window.sessionStorage.setItem(activeConversationKey, conversationId || 'new'); } catch {}
+    return true;
+  }
+
+  function showConversation(conversation) {
+    resetConversation({ preserveLast: true });
+    conversationId = conversation.id;
+    conversationMessages = conversation.messages;
+    savedConversation = conversation.saved;
+    for (const message of conversationMessages) renderMessage(message.role, message.content, message.sources ?? []);
+    try {
+      window.sessionStorage.setItem(activeConversationKey, conversationId);
+      window.localStorage.setItem(activeConversationKey, conversationId);
+    } catch {}
+    updateControls();
+  }
+
+  function renderConversations() {
+    historyList.replaceChildren();
+    try {
+      const entries = conversations();
+      for (const [index, entry] of entries.entries()) {
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chat-history-entry';
+        const title = document.createElement('span');
+        title.textContent = entry.messages[0].content.slice(0, 90);
+        const date = document.createElement('small');
+        date.textContent = new Date(entry.updatedAt).toLocaleString('pt-BR');
+        button.append(title, date);
+        if (entry.id === conversationId) button.setAttribute('aria-current', 'true');
+        button.addEventListener('click', () => {
+          showConversation(entry);
+          historyDialog.close();
+        });
+        const remove = deleteConversationTemplate.content.firstElementChild.cloneNode(true);
+        remove.setAttribute('aria-label', 'Excluir conversa: ' + title.textContent);
+        remove.addEventListener('click', () => {
+          if (!window.confirm(`Excluir a conversa “${title.textContent}”?`)) return;
+          try {
+            window.localStorage.removeItem(conversationPrefix + entry.id);
+            if (window.localStorage.getItem(activeConversationKey) === entry.id) {
+              window.localStorage.removeItem(activeConversationKey);
+            }
+            if (conversationId === entry.id) resetConversation({ preserveLast: true });
+            renderConversations();
+            const remaining = historyList.querySelectorAll('.chat-history-delete');
+            (remaining[Math.min(index, remaining.length - 1)] ?? byId('chat-history-close')).focus();
+          } catch {
+            historyStatus.textContent = 'Não foi possível excluir esta conversa.';
+          }
+        });
+        item.append(button, remove);
+        historyList.append(item);
+      }
+      historyStatus.textContent = entries.length ? '' : 'Nenhuma conversa salva.';
+      clearHistory.disabled = !entries.length;
+    } catch {
+      historyStatus.textContent = 'Não foi possível carregar as conversas deste navegador.';
+      clearHistory.disabled = true;
+    }
+  }
+
+  byId('chat-history-open').addEventListener('click', () => {
+    renderConversations();
+    historyDialog.showModal();
+  });
+  byId('chat-history-close').addEventListener('click', () => historyDialog.close());
+  clearHistory.addEventListener('click', () => {
+    if (!window.confirm('Limpar todas as conversas salvas neste navegador?')) return;
+    resetConversation();
+    try {
+      for (const key of Object.keys(window.localStorage)) {
+        if (key.startsWith(conversationPrefix)) window.localStorage.removeItem(key);
+      }
+      window.localStorage.removeItem(activeConversationKey);
+      renderConversations();
+    } catch {
+      historyStatus.textContent = 'Não foi possível limpar todas as conversas.';
+    }
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== window.localStorage) return;
+    if (conversationId && (event.key === null ||
+        (event.key === conversationPrefix + conversationId && event.newValue === null))) {
+      resetConversation({ preserveLast: true });
+    }
+    if (historyDialog.open) renderConversations();
+  });
 
   function scrollToMessage() {
     const scroll = byId('chat-scroll');
@@ -236,6 +386,14 @@ export function createChat({ request, dates, onOpenNote }) {
 
   async function loadProviders() {
     if (loaded || modelRequest) return;
+    if (!restored) {
+      restored = true;
+      try {
+        const id = window.sessionStorage.getItem(activeConversationKey) || window.localStorage.getItem(activeConversationKey);
+        const selected = conversations().find((item) => item.id === id);
+        if (selected) showConversation(selected);
+      } catch {}
+    }
     const controller = new AbortController();
     modelRequest = controller;
     updateControls();
@@ -333,7 +491,9 @@ export function createChat({ request, dates, onOpenNote }) {
     provider.replaceChildren(new Option('Carregando modelos…', ''));
     providerStatus.textContent = '';
     retry.hidden = true;
-    resetConversation();
+    resetConversation({ preserveLast: true });
+    if (historyDialog.open) historyDialog.close();
+    restored = false;
   }
 
   form.addEventListener('submit', (event) => {
@@ -345,6 +505,9 @@ export function createChat({ request, dates, onOpenNote }) {
     if (!content || !canSend()) return;
 
     const user = { role: 'user', content };
+    const history = conversationMessages.slice(-12).map(({ role, content }) => ({
+      role, content: role === 'assistant' ? content.slice(0, 8000) : content,
+    }));
     const usesPlan = provider.value.startsWith('chatgpt:');
     const controller = new AbortController();
     pending = controller;
@@ -370,14 +533,15 @@ export function createChat({ request, dates, onOpenNote }) {
       if (pending !== controller) return;
       if (usesPlan) renderPlanUsage(response.headers);
       renderMessage('assistant', answer, sources);
-      history = [...history, user, { role: 'assistant', content: answer.slice(0, 8000) }].slice(-12);
+      conversationMessages.push(user, { role: 'assistant', content: answer, sources });
+      if (!saveConversation()) return;
       status.textContent = 'Resposta recebida.';
       voice.reply(answer, voiceSession);
     } catch (failure) {
       if (pending !== controller) return;
       if (usesPlan && failure.headers) renderPlanUsage(failure.headers);
       item.remove();
-      empty.hidden = Boolean(history.length);
+      empty.hidden = Boolean(conversationMessages.length);
       if (!input.value) input.value = content;
       status.textContent = '';
       error.textContent = failure.message;

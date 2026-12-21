@@ -156,6 +156,13 @@ body:has(.chat-panel:not([hidden])) { display: flex; flex-direction: column; hei
 #chat-models-open { min-height: 32px; padding: 3px 5px; color: var(--accent); font-size: .75rem; }
 .manage-models-short { display: none; }
 .chat-models-dialog { width: min(490px, calc(100% - 24px)); }
+.chat-history-dialog { width: min(520px, calc(100% - 24px)); }
+#chat-history-list { list-style: none; padding: 0; max-height: 45dvh; overflow: auto; margin: 16px 0; }
+#chat-history-list li { display: flex; align-items: start; gap: 4px; margin-bottom: 8px; }
+.chat-history-entry { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.chat-history-delete { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; }
+#chat-history-list button[aria-current="true"] { background: var(--tint); border-color: var(--accent); }
+#chat-history-list small { display: block; font-weight: normal; color: var(--muted); }
 .chat-models-dialog fieldset { min-width: 0; border: 0; padding: 0; margin: 12px 0 0; }
 .chat-models-dialog legend { padding: 0; color: var(--muted); }
 #chat-models-list { max-height: min(46dvh, 360px); overflow: auto; margin-top: 8px; }
@@ -163,7 +170,7 @@ body:has(.chat-panel:not([hidden])) { display: flex; flex-direction: column; hei
 #chat-models-list label:hover { background: var(--tint); }
 #chat-models-list input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
 .chat-setting select { display: block; border: 0; border-radius: 0; min-height: 32px; background: transparent; padding: 0 8px 0 0; font-size: .875rem; font-weight: 600; text-overflow: ellipsis; }
-#chat-fullscreen { display: grid; place-items: center; min-width: 44px; }
+#chat-fullscreen, #chat-history-open { display: grid; place-items: center; min-width: 44px; }
 .fullscreen-icon {
   display: block;
   position: relative;

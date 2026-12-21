@@ -73,7 +73,9 @@ O chat usa chaves de API da OpenAI, da Anthropic ou do Google. As chaves ficam n
 
 Para usar o Gemini, crie uma chave no Google AI Studio e configure `GEMINI_API_KEY`. Se quiser trocar o modelo padrão, use `SHERLOCK_GEMINI_MODEL` com um modelo que aceite chamadas de função pela Interactions API. Depois de reiniciar o Sherlock, escolha **Gemini** em **Modelo de IA** no Chat. [Chaves da API Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Modelos Gemini](https://ai.google.dev/gemini-api/docs/models)
 
-O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memória. Mesmo com o Sherlock rodando só em `127.0.0.1`, o provedor escolhido recebe a pergunta, até seis trocas anteriores e o resultado das ferramentas de leitura que solicitar. Ao enviar a primeira mensagem após trocar de provedor, o novo modelo recebe o histórico recente. Use **Nova conversa** para começar sem esse contexto. Ao navegar entre **Minha base** e **Chat** na mesma aba, você continua conectado. Recarregar a página limpa a conversa e preserva a autenticação enquanto a sessão estiver válida.
+O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memória. Ao enviar uma pergunta, o provedor escolhido recebe até seis trocas anteriores da conversa aberta e o resultado das consultas que solicitar ao Sherlock.
+
+Abra **Conversas** para retomar um chat salvo ou use **Nova conversa** para iniciar com um contexto vazio. O histórico é salvo no navegador à medida que as respostas chegam e permanece ao recarregar a página ou reabrir o navegador no mesmo perfil e endereço. Para apagá-lo, escolha **Conversas → Limpar conversas**.
 
 - Pressione **Enter** para enviar ou **Shift+Enter** para inserir uma quebra de linha.
 - Use **Anexar áudio** para enviar um arquivo de até 10 MB ou **Gravar áudio** para gravar até dois minutos no microfone. A esfera cinza indica que o microfone está desligado. Durante a gravação, ela fica verde e reage ao volume. Clique em **Enviar gravação** ou **Cancelar**.
