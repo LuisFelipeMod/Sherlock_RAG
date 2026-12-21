@@ -18,6 +18,7 @@
         <a id="memory-tab" href="/" aria-current="page">Minha base</a>
         <a id="chat-tab" href="/chat">Chat</a>
         <a id="devices-tab" href="/dispositivos">Dispositivos</a>
+        <a id="mcp-tools-tab" href="/mcp-tools">mcp tools</a>
       </nav>
       <div class="actions topbar-actions">
         <button class="plain" id="install-app" type="button" hidden>Instalar app</button>
@@ -130,6 +131,12 @@
         <p id="device-status" role="status"></p>
         <ul id="device-list"></ul>
       </section>
+      <section id="mcp-tools-view" aria-labelledby="mcp-tools-heading" hidden>
+        <h1 id="mcp-tools-heading">Ferramentas MCP</h1>
+        <p id="mcp-tools-status" role="status"></p>
+        <button id="mcp-tools-retry" type="button" hidden>Tentar novamente</button>
+        <ul id="mcp-tools-list" class="mcp-tools-list"></ul>
+      </section>
       <section id="chat-panel" class="chat-panel" aria-labelledby="chat-heading" hidden>
         <h1 id="chat-heading" class="sr-only">Chat com Sherlock</h1>
         <div class="chat-toolbar">
@@ -162,6 +169,14 @@
                 <option value="low">Baixo</option>
                 <option value="medium">Médio</option>
                 <option value="high">Alto</option>
+              </select>
+            </div>
+            <div class="chat-setting">
+              <label for="chat-voice-choice">Voz do Sherlock</label>
+              <select id="chat-voice-choice">
+                <option value="faber">Faber (local)</option>
+                <option value="santa">Santa (Kokoro)</option>
+                <option value="alex">Alex (Kokoro)</option>
               </select>
             </div>
             <details id="plan-settings" hidden>
@@ -218,7 +233,28 @@
             <input id="chat-audio-input" type="file" accept="audio/*,.mp4,.webm,.m4a,.mpga" hidden>
             <button id="chat-record" type="button" disabled>Gravar áudio</button>
             <button id="chat-listen" type="button" aria-pressed="false" disabled>Chat por voz</button>
+            <button id="chat-microphone" class="chat-microphone" type="button" aria-pressed="false" aria-label="Ativar comando por voz" title="Ativar comando por voz" hidden>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8"></path>
+                <path class="microphone-slash" d="M3 3 21 21"></path>
+              </svg>
+            </button>
             <button id="chat-active-listening" type="button" aria-pressed="false" hidden>Escuta Ativa</button>
+            <label class="chat-voice-speed" id="chat-voice-speed-control" hidden>
+              Velocidade da fala
+              <select id="chat-voice-speed">
+                <option value="0.4">0,4×</option>
+                <option value="0.5">0,5×</option>
+                <option value="0.6">0,6×</option>
+                <option value="0.7">0,7×</option>
+                <option value="0.75">0,75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.2">1,2×</option>
+                <option value="1.25">1,25×</option>
+                <option value="1.5">1,5×</option>
+              </select>
+            </label>
             <button id="chat-voice-cancel" type="button" hidden>Cancelar</button>
           </div>
           <p id="chat-voice-status" class="chat-voice-status" role="status"></p>

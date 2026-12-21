@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
@@ -153,13 +155,15 @@ function credentials(tokens, limit, sessions) {
 }
 
 export function createApp(store, {
-  adminToken, extraAdminTokens = [], mcpTokens, mcpWriteTokens = [], publicOrigin, port, useRailwayClientIp = false,
+  adminToken, masterToken, extraAdminTokens = [], mcpTokens = [], mcpWriteTokens = [], publicOrigin, port, useRailwayClientIp = false,
   requestsPerIp = 240, requestsPerCredential = 120, chat, fetchModel, planConfig, lan,
 }) {
-  const adminTokens = [adminToken, ...extraAdminTokens];
-  const mcpCredentials = [...mcpTokens, ...mcpWriteTokens];
-  const tokens = [...adminTokens, ...mcpCredentials];
-  if (!mcpCredentials.length || tokens.some((token) => !/^[A-Za-z0-9_-]{40,}$/.test(token ?? '')) ||
+  const panelKeys = [...(adminToken ? [adminToken] : []), ...extraAdminTokens];
+  const masterKeys = masterToken ? [masterToken] : [];
+  const adminTokens = [...panelKeys, ...masterKeys];
+  const mcpCredentials = [...mcpTokens, ...mcpWriteTokens, ...masterKeys];
+  const tokens = [...panelKeys, ...mcpTokens, ...mcpWriteTokens, ...masterKeys];
+  if (!adminTokens.length || !mcpCredentials.length || tokens.some((token) => !/^[A-Za-z0-9_-]{40,}$/.test(token ?? '')) ||
       new Set(tokens).size !== tokens.length) {
     throw new Error('Configure chaves distintas de acesso. Para gerar chaves locais, execute npm run setup.');
   }
@@ -211,8 +215,24 @@ export function createApp(store, {
 
   const json = express.json({ limit: '256kb' });
   const api = express.Router();
-  const sessions = deviceSessions(store.sessions, adminTokens, { secure: Boolean(origin), port });
+  const sessions = deviceSessions(store.sessions, adminTokens, { secure: Boolean(origin), port, adminToken, masterToken });
   app.use('/api', credentials(adminTokens, requestsPerCredential, sessions), json, api);
+  api.get('/mcp/tools', async (_req, res) => {
+    const server = memoryServer(store, { canWriteNotes: mcpCredentials.length > mcpTokens.length });
+    const client = new Client({ name: 'sherlock-panel', version: '0.1.0' });
+    const [local, remote] = InMemoryTransport.createLinkedPair();
+    try {
+      await server.connect(remote);
+      await client.connect(local);
+      const { tools } = await client.listTools();
+      res.json(tools.map(({ name, title, description, annotations }) => ({
+        name, title, description, requiresWrite: annotations?.readOnlyHint === false,
+      })));
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
   sessions.register(api);
   const plan = registerPlan(app, api, { ...planConfig, keys: adminTokens, store: store.plans, publicOrigin, port });
   registerChat(api, { plan, createMemoryServer: () => memoryServer(store), config: chat, fetchModel });
@@ -245,7 +265,7 @@ export function createApp(store, {
     await transport.handleRequest(req, res, req.body);
   });
   app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
-  app.get(['/chat', '/dispositivos'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
+  app.get(['/chat', '/dispositivos', '/mcp-tools'], (_req, res) => res.sendFile(fileURLToPath(new URL('./public/index.html', import.meta.url))));
   const markdownBundle = fileURLToPath(import.meta.resolve('markdown-it/browser'));
   app.get('/vendor/markdown-it.mjs', (_req, res) => res.sendFile(markdownBundle));
   // Keep model downloads and WebAssembly permissions confined to the speech worker.
@@ -296,6 +316,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     lan,
     useRailwayClientIp: Boolean(publicOrigin && process.env.RAILWAY_SERVICE_ID),
     adminToken: process.env.RAG_ADMIN_TOKEN,
+    masterToken: process.env.RAG_MASTER_TOKEN?.trim(),
     extraAdminTokens: (process.env.RAG_ADMIN_TOKENS ?? '').split(',').map((key) => key.trim()).filter(Boolean),
     planConfig: { clientId: process.env.CHATGPT_CLIENT_ID, clientSecret: process.env.CHATGPT_CLIENT_SECRET },
     chat: {

@@ -252,6 +252,10 @@ body:has(.chat-panel:not([hidden])) { display: flex; flex-direction: column; hei
 .chat-form { width: min(100%, 820px); margin: 0 auto; }
 .chat-voice { flex-wrap: wrap; margin-bottom: 8px; }
 .chat-voice button { font-size: .875rem; border-radius: 24px; }
+.chat-voice .chat-microphone { width: 44px; height: 44px; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; }
+.chat-microphone[aria-pressed="true"] .microphone-slash { display: none; }
+.chat-voice-speed { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .875rem; }
+.chat-voice-speed select { width: auto; }
 #voice-meter {
   display: inline-flex; align-items: center; gap: 14px; padding: 6px 10px;
   margin-right: auto; font-size: .875rem; font-weight: 600; color: var(--accent);
@@ -322,6 +326,19 @@ body:has(.chat-panel.expanded) .topbar { visibility: hidden; }
 .device p { overflow-wrap: anywhere; }
 .device p + p { margin-top: 6px; font-size: .875rem; }
 
+.mcp-tools-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin-top: 16px;
+}
+.mcp-tools-list h2 { font-size: 1.125rem; margin-bottom: 4px; }
+.mcp-tools-list code { color: var(--accent); overflow-wrap: anywhere; }
+.mcp-tools-list p { margin-top: 8px; }
+.mcp-tools-list small { display: block; color: var(--accent); margin-top: 8px; }
+
 @media (max-width: 860px) {
   .topbar-content, main { width: calc(100% - 32px); }
   .topbar-content { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 4px; padding-top: 4px; }
@@ -348,7 +365,7 @@ body:has(.chat-panel.expanded) .topbar { visibility: hidden; }
   main:has(.chat-panel:not([hidden])) { padding-block: 12px max(12px, env(safe-area-inset-bottom)); }
   .topbar-actions :is(button, .nav-link) { font-size: .75rem; padding-inline: 4px; }
   .brand { width: clamp(96px, 25vw, 114px); }
-  .workspace-nav a { flex: 1; justify-content: center; }
+  .workspace-nav a { flex: 1; justify-content: center; padding-inline: 5px; text-align: center; }
   .chat-panel { min-height: 0; }
   .chat-toolbar { position: relative; gap: 8px; padding-bottom: 10px; }
   .chat-actions { width: 100%; justify-content: space-between; }

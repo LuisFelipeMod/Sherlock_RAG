@@ -81,6 +81,7 @@ O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memó
 - Ative **Chat por voz** e diga “Sherlock” seguido do pedido. O microfone e o [reconhecimento de voz do navegador](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) precisam estar disponíveis. O navegador pode enviar o áudio ao seu serviço de reconhecimento.
 - Com o Chat por voz ligado, ative **Escuta Ativa** para usar a conversa ao redor como contexto. O painel guarda até 48 mil caracteres recentes de fala reconhecida, a partir da ativação, na memória da aba. Diga “Sherlock, o que combinamos sobre o prazo?” para enviar a pergunta e o contexto ao modelo escolhido. A transcrição é descartada ao desligar a escuta, sair do chat ou iniciar uma nova conversa.
 - O Sherlock lê as respostas aos pedidos por voz com a [voz neural brasileira Faber do Piper](https://huggingface.co/rhasspy/piper-voices/tree/main/pt/pt_BR/faber/medium). O primeiro uso baixa o modelo. O dispositivo gera a fala localmente com o [eSpeak NG](https://github.com/echogarden-project/espeak-ng-emscripten) para a pronúncia e o ONNX Runtime para a síntese. A esfera azul acompanha o volume da resposta. O microfone pausa durante a fala do Sherlock e volta a ouvir ao final ou quando você clica em **Parar fala**.
+- Use **Voz do Sherlock** nas configurações do chat para escolher **Faber**, **Santa (Kokoro)** ou **Alex (Kokoro)**. A escolha fica salva no navegador. Santa e Alex são vozes em português brasileiro e rodam localmente. No primeiro uso, o navegador baixa o modelo. [Vozes do Kokoro](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md#brazilian-portuguese)
 
 ## Instalar no celular
 
@@ -102,6 +103,8 @@ O navegador guarda o modelo escolhido no armazenamento local e volta a selecion�
 Abra **Dispositivos** no painel ou acesse [a página local de dispositivos](http://127.0.0.1:8787/dispositivos). Cada linha corresponde a um perfil de navegador e mostra a chave de administração mascarada, a última atividade e o vencimento. **Desconectar** revoga aquela sessão imediatamente no servidor. O dispositivo volta à tela de entrada na próxima consulta. **Sair** revoga a sessão atual.
 
 Para distinguir acessos com chaves diferentes, mantenha a chave principal em `RAG_ADMIN_TOKEN` e, se necessário, cadastre outras em `RAG_ADMIN_TOKENS`, separadas por vírgula. Cada uma concede acesso administrativo completo. Reinicie o serviço após a alteração. Remover uma chave encerra as sessões associadas a ela. Os conectores MCP usam chaves de leitura separadas e fazem chamadas sem sessão de navegador.
+
+A chave opcional `RAG_MASTER_TOKEN` autentica no painel e no MCP, com acesso a todas as ferramentas, inclusive as de escrita. Seu valor deve ser diferente das outras chaves configuradas. Para uma instalação com uma única chave de acesso, basta configurar `RAG_MASTER_TOKEN`.
 
 ## Alimentar o perfil e os projetos
 
@@ -130,6 +133,7 @@ O Railway permite usar a base mesmo com o notebook desligado. O notebook antigo 
    | `RAG_PUBLIC_ORIGIN` | `https://seu-dominio.up.railway.app` sem barra final |
    | `RAG_DB` | `/var/data/memoria.sqlite` |
    | `RAG_ADMIN_TOKEN` | Chave do painel |
+   | `RAG_MASTER_TOKEN` | Chave opcional com acesso total ao painel e ao MCP |
    | `RAG_MCP_TOKENS` | Chaves de leitura do MCP, separadas por vírgulas |
    | `RAG_MCP_WRITE_TOKENS` | Chaves do MCP para leitura, criação e atualização de notas, separadas por vírgulas |
    | `PORT` | Use a porta fornecida pelo Railway |

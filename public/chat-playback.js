@@ -1,31 +1,6 @@
-function spokenText(part) {
-  return part
-    .replace(/!?(?:\[([^\]]+)\])\([^)]+\)/gu, '$1')
-    .replace(/https?:\/\/\S+/giu, '')
-    .replace(/^\s*(?:[#>]+|[-+*]|\d+[.)])\s+/u, '')
-    .replace(/[*_`~|]/gu, ' ')
-    .replace(/\s+([,.:;!?])/gu, '$1')
-    .replace(/\s+/gu, ' ').trim();
-}
+import { nextSpeechPart } from './speech-text.js';
 
-// Wait for a complete sentence, but bound Piper's work on long unpunctuated text.
-function nextBoundary(text, finished) {
-  for (const match of text.matchAll(/\n|[.!?…]+["”’*)\]]*(?=\s|$)/gu)) {
-    const end = match.index + match[0].length;
-    if (end > 190) break;
-    const prefix = text.slice(0, end);
-    if (match[0] === '.') {
-      if (/(?:^|\s)(?:sr|sra|dr|dra|prof|ex|pág|[a-z])\.$/iu.test(prefix)) continue;
-      if (/^\s*\d+\.$/u.test(prefix) || (end === text.length && /\d\.$/u.test(prefix))) continue;
-    }
-    return end;
-  }
-  if (text.length <= 190) return finished ? text.length : 0;
-  const space = text.lastIndexOf(' ', 190);
-  return space > 0 ? space + 1 : 190;
-}
-
-export function createPlayback(meter, indicate) {
+export function createPlayback(meter, indicate, { getSpeed, getVoice }) {
   let context;
   let worker;
   let active;
@@ -53,10 +28,10 @@ export function createPlayback(meter, indicate) {
     context = undefined;
   }
 
-  function fail() {
+  function fail(message = 'Voz neural indisponível. Confira a conexão. A resposta está no chat.') {
     const turn = active;
     close();
-    turn?.done('Voz neural indisponível. Confira a conexão. A resposta está no chat.');
+    turn?.done(message);
   }
 
   function preload() {
@@ -73,7 +48,7 @@ export function createPlayback(meter, indicate) {
         const turn = synthesizing;
         synthesizing = undefined;
         if (data.error || !data.pcm?.length) return fail();
-        if (turn && turn === active) turn.queued = data;
+        if (turn && turn === active) turn.queued = { ...data, pauseMs: turn.pauseMs };
         pump();
       };
     } catch {
@@ -81,23 +56,25 @@ export function createPlayback(meter, indicate) {
     }
   }
 
-  function play({ pcm, rate }) {
+  function play({ pcm, rate, pauseMs }) {
     const buffer = context.createBuffer(1, pcm.length, rate);
     buffer.copyToChannel(pcm, 0);
     source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
-    const start = context.currentTime;
+    const turn = active;
+    const start = Math.max(context.currentTime, turn.nextStart);
     source.onended = () => {
       source = undefined;
+      turn.nextStart = start + buffer.duration + pauseMs / 1000;
       cancelAnimationFrame(frame);
       meter.style.removeProperty('--level');
       pump();
     };
-    source.start();
+    source.start(start);
     indicate('reply', 'Sherlock falando');
     function draw() {
-      const offset = Math.floor((context.currentTime - start) * rate);
+      const offset = Math.max(0, Math.floor((context.currentTime - start) * rate));
       let energy = 0;
       for (const sample of pcm.subarray(offset, offset + 512)) energy += sample * sample;
       meter.style.setProperty('--level', Math.min(1, Math.sqrt(energy / 512) * 6));
@@ -118,7 +95,10 @@ export function createPlayback(meter, indicate) {
       }
       if (!turn.queued && !synthesizing && turn.parts.length) {
         synthesizing = turn;
-        worker.postMessage(turn.parts.shift());
+        const { text, pauseMs } = turn.parts.shift();
+        turn.pauseMs = pauseMs;
+        const input = { text, speed: getSpeed() };
+        worker.postMessage({ ...input, voice: getVoice() });
       }
       if (source) return;
       if (turn.finished && !turn.parts.length && synthesizing !== turn) {
@@ -134,17 +114,16 @@ export function createPlayback(meter, indicate) {
 
   function begin(done) {
     stopAudio();
-    const turn = { done, parts: [], finished: false };
+    const turn = { done, parts: [], finished: false, nextStart: 0 };
     active = turn;
     preload();
     let pending = '';
     function consume() {
       while (pending) {
-        const end = nextBoundary(pending, turn.finished);
-        if (!end) break;
-        const part = spokenText(pending.slice(0, end));
-        pending = pending.slice(end);
-        if (/[\p{L}\p{N}]/u.test(part)) turn.parts.push(part);
+        const part = nextSpeechPart(pending, turn.finished);
+        if (!part) break;
+        pending = pending.slice(part.consumed).trimStart();
+        if (/[\p{L}\p{N}]/u.test(part.text)) turn.parts.push(part);
       }
       pump();
     }

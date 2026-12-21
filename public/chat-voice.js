@@ -7,6 +7,7 @@ const types = {
 };
 const maxBytes = 10 * 1024 * 1024;
 const maxContextLength = 48_000;
+const speedKey = 'sherlock.voiceSpeed';
 const commandPattern = /^(?:(?:ei|oi|ol[áa]|e aí)[,\s]+)?sherlock\b[\s,.:;!?–—-]*(.*)$/isu;
 
 export function createChatVoice({ request, canSend, sendMessage, controlsChanged, usesPlan }) {
@@ -14,7 +15,11 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
   const fileInput = document.getElementById('chat-audio-input');
   const recordButton = document.getElementById('chat-record');
   const listenButton = document.getElementById('chat-listen');
+  const microphone = document.getElementById('chat-microphone');
   const activeListeningButton = document.getElementById('chat-active-listening');
+  const speedControl = document.getElementById('chat-voice-speed-control');
+  const speed = document.getElementById('chat-voice-speed');
+  const voiceChoice = document.getElementById('chat-voice-choice');
   const status = document.getElementById('chat-voice-status');
   const meter = document.getElementById('voice-meter');
   const label = document.getElementById('voice-label');
@@ -25,6 +30,38 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
   let upload;
   let recording;
   let listening;
+
+  function preference(key) {
+    try { return window.localStorage.getItem(key); }
+    catch { return null; }
+  }
+
+  function remember(key, value) {
+    try { window.localStorage.setItem(key, value); }
+    catch { /* Keep the choice for this tab. */ }
+  }
+
+  const choiceKey = 'sherlock.voiceChoice';
+  let selectedVoice = preference(choiceKey) || 'faber';
+
+  function syncVoiceChoice() {
+    voiceChoice.value = ['santa', 'alex'].includes(selectedVoice) ? selectedVoice : 'faber';
+    const saved = preference(speedKey);
+    speed.value = Array.from(speed.options).some((option) => option.value === saved) ? saved : '1';
+  }
+
+  syncVoiceChoice();
+  speed.addEventListener('change', () => remember(speedKey, speed.value));
+  voiceChoice.addEventListener('change', () => {
+    selectedVoice = voiceChoice.value;
+    remember(choiceKey, selectedVoice);
+    syncVoiceChoice();
+    if (listening) {
+      listening.playback.close();
+      listening.playback.preload();
+      showHint(listening);
+    }
+  });
 
   function indicate(state, text) {
     meter.dataset.state = state;
@@ -70,7 +107,16 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     recordButton.textContent = recording?.recorder?.state === 'recording' ? 'Enviar gravação' : 'Gravar áudio';
     listenButton.disabled = !listening && (!ready || !Recognition || Boolean(recording));
     listenButton.setAttribute('aria-pressed', String(Boolean(listening)));
+    microphone.hidden = !listening;
+    microphone.disabled = Boolean(listening?.replying);
+    const accepting = Boolean(listening?.accepting);
+    microphone.setAttribute('aria-pressed', String(accepting));
+    const microphoneLabel = accepting ? 'Encerrar comando por voz' : 'Ativar comando por voz';
+    microphone.setAttribute('aria-label', microphoneLabel);
+    microphone.title = microphoneLabel;
     activeListeningButton.hidden = !listening;
+    speedControl.hidden = !listening;
+    voiceChoice.disabled = Boolean(listening?.replying);
     activeListeningButton.setAttribute('aria-pressed', String(Boolean(listening?.activeListening)));
     listenButton.title = Recognition
       ? 'Usa o reconhecimento de voz do navegador, que pode enviar o áudio ao seu serviço de voz'
@@ -213,9 +259,12 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
   });
 
   function showHint(session) {
-    status.textContent = session.activeListening
-      ? 'Escuta Ativa ligada. As falas reconhecidas viram contexto para quando você chamar “Sherlock”. O navegador pode usar um serviço de voz.'
-      : 'Diga “Sherlock” seguido do pedido. O navegador pode usar um serviço de voz.';
+    const hint = session.accepting
+      ? 'Faça seu pedido ou clique no microfone para encerrar.'
+      : session.activeListening
+        ? 'Escuta Ativa ligada. As falas reconhecidas viram contexto para quando você chamar “Sherlock”. O navegador pode usar um serviço de voz.'
+        : 'Diga “Sherlock” ou clique no microfone para fazer um pedido. O navegador pode usar um serviço de voz.';
+    status.textContent = hint;
   }
 
   function pauseRecognition(session) {
@@ -240,6 +289,7 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     clearTimeout(session.wakeTimer);
     session.wakeTimer = undefined;
     session.replying = true;
+    session.accepting = false;
     pauseRecognition(session);
     indicate('waiting', 'Preparando voz…');
     status.textContent = 'Microfone pausado durante a resposta.';
@@ -257,12 +307,13 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
   function handleSpeech(session, text) {
     if (!text) return;
     const match = text.match(commandPattern);
-    if (!match && !session.wakeTimer) {
+    if (!match && !session.accepting) {
       if (session.activeListening) rememberSpeech(session, text);
       return;
     }
 
     const command = match ? match[1].trim() : text;
+    session.accepting = true;
     clearTimeout(session.wakeTimer);
     session.wakeTimer = undefined;
     if (!canSend()) {
@@ -271,15 +322,19 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
       status.textContent = 'Sherlock ouviu seu chamado. Faça a pergunta.';
       session.wakeTimer = setTimeout(() => {
         session.wakeTimer = undefined;
+        session.accepting = false;
+        update();
         if (listening === session && canSend()) reply('Estou ouvindo. Como posso ajudar?', session);
       }, 6000);
     } else if (command.length > 4000) {
       status.textContent = 'Faça um pedido mais curto.';
     } else {
+      session.accepting = false;
       showHint(session);
       void sendMessage(command, { voiceSession: session, listeningContext: session.transcript });
     }
     if (command && session.activeListening) rememberSpeech(session, text);
+    update();
   }
 
   function listen(session) {
@@ -336,10 +391,24 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
       stopListening('Chat por voz desligado.');
       return;
     }
-    listening = { shortRuns: 0, activeListening: false, transcript: '', playback: createPlayback(meter, indicate) };
+    const playback = createPlayback(meter, indicate, {
+      getSpeed: () => Number(speed.value),
+      getVoice: () => voiceChoice.value,
+    });
+    listening = { shortRuns: 0, activeListening: false, transcript: '', playback };
     listening.playback.preload();
     showHint(listening);
     listen(listening);
+    update();
+  });
+
+  microphone.addEventListener('click', () => {
+    const session = listening;
+    if (!session || session.replying) return;
+    session.accepting = !session.accepting;
+    clearTimeout(session.wakeTimer);
+    session.wakeTimer = undefined;
+    showHint(session);
     update();
   });
 
@@ -349,6 +418,7 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
     listening.transcript = '';
     clearTimeout(listening.wakeTimer);
     listening.wakeTimer = undefined;
+    listening.accepting = false;
     showHint(listening);
     if (!listening.replying) {
       const session = listening;
@@ -374,8 +444,9 @@ export function createChatVoice({ request, canSend, sendMessage, controlsChanged
   return {
     update, stop, reply,
     get busy() { return Boolean(upload || recording); },
-    setApiAvailable(value) {
-      apiAvailable = value;
+    setAudioOptions({ enabled }) {
+      apiAvailable = Boolean(enabled);
+      syncVoiceChoice();
       update();
     },
   };

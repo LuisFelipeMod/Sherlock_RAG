@@ -58,6 +58,10 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     const page = await fetch(base);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>Sherlock · Memória pessoal<\/title>/u);
+    const toolsPage = await fetch(`${base}/mcp-tools`);
+    assert.equal(toolsPage.status, 200);
+    assert.match(await toolsPage.text(), /id="mcp-tools-view"/);
+    assert.equal((await fetch(`${base}/api/mcp/tools`)).status, 401);
     assert.equal((await fetch(`${base}/api/notes`)).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpToken) })).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpWriteToken) })).status, 401);
@@ -125,6 +129,11 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
         requestInit: { headers: headers(mcpWriteToken) },
       }));
       const availableTools = await writeClient.listTools();
+      const catalog = await fetch(`${base}/api/mcp/tools`, { headers: headers(adminToken) });
+      assert.equal(catalog.status, 200);
+      assert.deepEqual(await catalog.json(), availableTools.tools.map(({ name, title, description, annotations }) => ({
+        name, title, description, requiresWrite: annotations.readOnlyHint === false,
+      })));
       const createTool = availableTools.tools.find(({ name }) => name === createCall.name);
       assert.equal(createTool?.annotations.readOnlyHint, false);
       const invalid = await writeClient.callTool({ ...createCall, arguments: { ...newNote, body: '  ' } });
@@ -171,6 +180,46 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     const exported = await fetch(`${base}/api/export`, { headers: headers(adminToken) });
     assert.equal((await exported.json()).notes.length, 2);
   } finally {
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
+
+test('a chave mestra sozinha abre o painel e executa ferramentas de escrita do MCP', async () => {
+  const masterToken = randomBytes(32).toString('base64url');
+  const authorization = { Authorization: 'Bearer ' + masterToken };
+  const store = openStore(':memory:');
+  const http = createServer();
+  const client = new Client({ name: 'teste-chave-mestra', version: '1.0.0' });
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    http.on('request', createApp(store, { masterToken, port }));
+    const login = await fetch(base + '/api/session', { method: 'POST', headers: authorization });
+    assert.equal(login.status, 204);
+    const cookie = login.headers.getSetCookie()[0].split(';')[0];
+    const devices = await fetch(base + '/api/devices', { headers: { Cookie: cookie } });
+    assert.match((await devices.json())[0].key, /^RAG_MASTER_TOKEN · ••••/);
+
+    await client.connect(new StreamableHTTPClientTransport(new URL(base + '/mcp'), {
+      requestInit: { headers: authorization },
+    }));
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.filter(({ annotations }) => annotations.readOnlyHint === false)
+      .map(({ name }) => name), ['criar_memoria', 'atualizar_memoria']);
+    const created = await client.callTool({ name: 'criar_memoria', arguments: example });
+    assert.equal(created.isError ?? false, false);
+    const { id, version } = JSON.parse(created.content[0].text);
+    const updated = await client.callTool({
+      name: 'atualizar_memoria', arguments: { id, version, title: 'Atualizado pela chave mestra' },
+    });
+    assert.equal(updated.isError ?? false, false);
+    const note = await fetch(base + '/api/notes/' + id, { headers: { Cookie: cookie } });
+    assert.equal((await note.json()).title, 'Atualizado pela chave mestra');
+  } finally {
+    await client.close();
     if (http.listening) await new Promise((resolve) => http.close(resolve));
     store.close();
   }

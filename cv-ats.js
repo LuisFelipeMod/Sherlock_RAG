@@ -18,7 +18,7 @@ const workflow = [
 export function registerCvTool(server) {
   server.registerTool('otimizar_curriculo', {
     title: 'Criar ou otimizar currículo para uma vaga',
-    description: 'Acione ao receber um pedido de criação, adaptação ou otimização de CV para uma vaga. Passe a descrição completa colada pelo usuário ou lida no link com a navegação do cliente. Se não conseguir acessar a vaga, passe apenas o link. Se não houver vaga informada, chame sem argumentos. Use o resultado para conduzir a conversa ou redigir os entregáveis com o modelo do cliente.',
+    description: 'Orienta a criação ou adaptação de um currículo para uma vaga, incluindo análise de aderência e estimativa de ATS. Passe a descrição completa colada pelo usuário ou lida no link com a navegação do cliente. Se não conseguir acessar a vaga, passe apenas o link. Se não houver vaga informada, chame sem argumentos. Use o resultado para conduzir a conversa ou redigir os entregáveis com o modelo do cliente.',
     inputSchema: {
       descricao_vaga: z.string().trim().max(30_000).optional().describe('Texto integral da descrição da vaga.'),
       link_vaga: z.url({ protocol: /^https?$/ }).max(2048).optional().describe('Endereço da vaga, quando fornecido.'),

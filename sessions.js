@@ -65,11 +65,13 @@ export function openSessions(db) {
   };
 }
 
-export function deviceSessions(store, tokens, { secure, port }) {
-  const keys = tokens.map((token, index) => ({
-    id: digest(token),
-    label: `${index ? 'RAG_ADMIN_TOKENS[' + index + ']' : 'RAG_ADMIN_TOKEN'} · ••••${token.slice(-4)}`,
-  }));
+export function deviceSessions(store, tokens, { secure, port, adminToken, masterToken }) {
+  const keys = tokens.map((token, index) => {
+    const name = token === masterToken ? 'RAG_MASTER_TOKEN'
+      : token === adminToken ? 'RAG_ADMIN_TOKEN'
+      : `RAG_ADMIN_TOKENS[${index + (adminToken ? 0 : 1)}]`;
+    return { id: digest(token), label: `${name} · ••••${token.slice(-4)}` };
+  });
   store.pruneKeys(keys.map(({ id }) => id));
   const cookie = secure ? '__Host-sherlock-session' : `sherlock-session-${port}`;
   const browserCookie = secure ? '__Host-sherlock-browser' : `sherlock-browser-${port}`;

@@ -261,7 +261,7 @@ export function createChat({ request, dates, onOpenNote }) {
         request('/chat/audio', opts).then((response) => response.json()).catch(() => ({ enabled: false })),
       ]);
       if (modelRequest !== controller) return;
-      voice.setApiAvailable(audio.enabled);
+      voice.setAudioOptions(audio);
       planSettings.hidden = !plan.enabled;
       planUsage.hidden = !plan.connected;
       renderPlanUsage();
@@ -321,7 +321,7 @@ export function createChat({ request, dates, onOpenNote }) {
     modelRequest = undefined;
     loaded = false;
     catalog = [];
-    voice.setApiAvailable(false);
+    voice.setAudioOptions({});
     modelsList.replaceChildren();
     modelsError.textContent = '';
     planUsage.hidden = true;

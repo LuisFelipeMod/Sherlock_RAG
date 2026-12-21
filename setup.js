@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 
 const token = () => randomBytes(32).toString('base64url');
 const content = [
+  `RAG_MASTER_TOKEN=${token()}`,
   `RAG_ADMIN_TOKEN=${token()}`,
   `RAG_MCP_TOKENS=${[token(), token(), token()].join(',')}`,
   '',

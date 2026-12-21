@@ -330,7 +330,6 @@ const audioExtensions = new Map(Object.entries({
 }));
 
 function registerTranscription(api, key, fetchModel) {
-  api.get('/chat/audio', (_req, res) => res.json({ enabled: Boolean(key) }));
   api.post('/chat/audio', express.raw({ type: [...audioExtensions.keys()], limit: '10mb', inflate: false }),
     async (req, res) => {
       if (!key) return res.status(503).json({ error: 'Configure OPENAI_API_KEY no servidor para enviar áudio.' });
@@ -373,6 +372,9 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
     config.gemini?.key && gemini(config.gemini, fetchModel),
   ].filter(Boolean);
 
+  api.get('/chat/audio', (_req, res) => res.json({
+    enabled: Boolean(config.openai?.key),
+  }));
   registerTranscription(api, config.openai?.key, fetchModel);
   api.get('/chat/providers', (_req, res) => res.json(providers.map(({ id, label, model }) => ({ id, label, model }))));
   api.post('/chat', async (req, res) => {

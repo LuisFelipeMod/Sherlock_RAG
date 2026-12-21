@@ -20,6 +20,11 @@ const more = byId('more');
 const memoryTab = byId('memory-tab');
 const chatTab = byId('chat-tab');
 const devicesTab = byId('devices-tab');
+const mcpToolsTab = byId('mcp-tools-tab');
+const mcpToolsView = byId('mcp-tools-view');
+const mcpToolsList = byId('mcp-tools-list');
+const mcpToolsStatus = byId('mcp-tools-status');
+const mcpToolsRetry = byId('mcp-tools-retry');
 const notice = byId('notice');
 const connectionStatus = byId('connection-status');
 const labels = { perfil: 'Perfil profissional', projeto: 'Projeto', outro: 'Outra nota' };
@@ -37,6 +42,7 @@ let listScroll = 0;
 let resultRequest = 0;
 let editRequest = 0;
 let noticeTimer;
+let mcpToolsRequest;
 let sessionRestoreFailed = false;
 
 async function request(path, options = {}) {
@@ -117,6 +123,8 @@ function lock() {
   chat.endSession();
   generation++;
   devices.clear();
+  mcpToolsRequest?.abort();
+  mcpToolsList.replaceChildren();
   resultRequest += 1;
   editRequest += 1;
   if (editor.open) editor.close();
@@ -405,12 +413,53 @@ byId('export').addEventListener('click', (event) => {
   });
 });
 
+async function loadMcpTools() {
+  mcpToolsRequest?.abort();
+  const controller = new AbortController();
+  mcpToolsRequest = controller;
+  mcpToolsList.replaceChildren();
+  mcpToolsRetry.hidden = true;
+  mcpToolsStatus.textContent = 'Carregando ferramentas…';
+  try {
+    const response = await request('/mcp/tools', { signal: controller.signal });
+    const tools = await response.json();
+    if (controller.signal.aborted) return;
+    for (const tool of tools) {
+      const item = document.createElement('li');
+      item.className = 'card';
+      const title = document.createElement('h2');
+      title.textContent = tool.title ?? tool.name;
+      const name = document.createElement('code');
+      name.textContent = tool.name;
+      const description = document.createElement('p');
+      description.textContent = tool.description;
+      item.append(title, name, description);
+      if (tool.requiresWrite) {
+        const access = document.createElement('small');
+        access.textContent = 'Requer chave MCP com acesso de escrita';
+        item.append(access);
+      }
+      mcpToolsList.append(item);
+    }
+    mcpToolsStatus.textContent = tools.length ? '' : 'Nenhuma ferramenta disponível.';
+  } catch (error) {
+    if (controller.signal.aborted || error.name === 'AbortError') return;
+    mcpToolsStatus.textContent = 'Não foi possível carregar as ferramentas MCP.';
+    mcpToolsRetry.hidden = false;
+  } finally {
+    if (mcpToolsRequest === controller) mcpToolsRequest = undefined;
+  }
+}
+
+mcpToolsRetry.addEventListener('click', loadMcpTools);
+
 function renderRoute() {
   const showChat = /^\/chat\/?$/i.test(location.pathname);
   const showDevices = /^\/dispositivos\/?$/i.test(location.pathname);
-  const active = showChat ? chatTab : showDevices ? devicesTab : memoryTab;
+  const showMcpTools = /^\/mcp-tools\/?$/i.test(location.pathname);
+  const active = showChat ? chatTab : showDevices ? devicesTab : showMcpTools ? mcpToolsTab : memoryTab;
   document.title = 'Sherlock · ' + (active === memoryTab ? 'Memória pessoal' : active.textContent);
-  memoryView.hidden = showChat || showDevices;
+  memoryView.hidden = active !== memoryTab;
   byId('chat-panel').hidden = !showChat;
   if (showChat) chat.updateControls();
   else {
@@ -419,12 +468,15 @@ function renderRoute() {
   }
   setReading(false);
   byId('devices-view').hidden = !showDevices;
-  for (const tab of [memoryTab, chatTab, devicesTab]) {
+  mcpToolsView.hidden = !showMcpTools;
+  for (const tab of [memoryTab, chatTab, devicesTab, mcpToolsTab]) {
     if (tab === active) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
   if (showChat && !workspace.hidden) void chat.loadProviders();
   if (showDevices && !workspace.hidden) void devices.refresh();
+  if (showMcpTools && !workspace.hidden) void loadMcpTools();
+  else mcpToolsRequest?.abort();
 }
 
 function navigate(path, state = null) {
@@ -445,7 +497,7 @@ const chat = createChat({
   },
 });
 const devices = createDevices({ request, lock });
-for (const link of [memoryTab, chatTab, devicesTab]) {
+for (const link of [memoryTab, chatTab, devicesTab, mcpToolsTab]) {
   link.addEventListener('click', (event) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
