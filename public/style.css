@@ -338,6 +338,22 @@ body:has(.chat-panel.expanded) .topbar { visibility: hidden; }
 .mcp-tools-list code { color: var(--accent); overflow-wrap: anywhere; }
 .mcp-tools-list p { margin-top: 8px; }
 .mcp-tools-list small { display: block; color: var(--accent); margin-top: 8px; }
+.documents-list { list-style: none; margin: 0; padding: 0; }
+.documents-list li { display: flex; align-items: start; gap: 4px; margin-bottom: 8px; }
+.documents-list .document-link { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.document-row-actions { gap: 2px; flex: none; }
+.document-row-actions button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.documents-list button[aria-current="true"] { background: var(--tint); border-color: var(--accent); }
+.documents-layout { margin-top: 20px; }
+.document-actions { margin-top: 20px; flex-wrap: wrap; }
+#document-content { margin-top: 20px; overflow-wrap: anywhere; }
+#document-content pre { overflow: auto; white-space: pre; }
+#document-content p, #document-content ul, #document-content ol { margin: 0 0 1em; }
+@media (max-width: 740px) {
+  .documents-layout { display: block; }
+  #document-reader:not([hidden]) { display: block; margin-top: 16px; }
+  .workspace-nav { flex-wrap: wrap; }
+}
 
 @media (max-width: 860px) {
   .topbar-content, main { width: calc(100% - 32px); }

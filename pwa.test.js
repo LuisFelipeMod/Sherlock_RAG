@@ -60,11 +60,11 @@ test('a PWA usa a rede para o painel e guarda somente arquivos públicos do fall
 
   assert.equal(await (await request('/chat')).text(), 'Resposta da rede');
   connected = false;
-  for (const route of ['/', '/chat', '/dispositivos', '/mcp-tools']) assert.equal(await request(route), fallback);
+  for (const route of ['/', '/chat', '/dispositivos', '/mcp-tools', '/documentos']) assert.equal(await request(route), fallback);
   for (const route of ['/api/session', '/api/export', '/mcp', '/auth/chatgpt/callback', 'https://example.com/chat']) {
     assert.equal(await request(route), undefined);
   }
   assert.equal(await request('/chat', 'navigate', 'POST'), undefined);
   assert.equal(await request('/chat', 'cors'), undefined);
-  assert.deepEqual(fetched.map((url) => new URL(url).pathname), ['/chat', '/', '/chat', '/dispositivos', '/mcp-tools']);
+  assert.deepEqual(fetched.map((url) => new URL(url).pathname), ['/chat', '/', '/chat', '/dispositivos', '/mcp-tools', '/documentos']);
 });

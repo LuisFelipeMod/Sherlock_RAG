@@ -208,7 +208,29 @@ test('a chave mestra sozinha abre o painel e executa ferramentas de escrita do M
     }));
     const { tools } = await client.listTools();
     assert.deepEqual(tools.filter(({ annotations }) => annotations.readOnlyHint === false)
-      .map(({ name }) => name), ['criar_memoria', 'atualizar_memoria']);
+      .map(({ name }) => name), ['criar_documento', 'criar_memoria', 'atualizar_memoria']);
+    const doc = await client.callTool({ name: 'criar_documento', arguments: {
+      title: 'Reunião', body: '# Registro\n\nTermoexclusivodocumento',
+    } });
+    assert.equal(doc.isError ?? false, false);
+    const savedDoc = JSON.parse(doc.content[0].text);
+    const detail = await fetch(base + '/api/documents/' + savedDoc.id, { headers: { Cookie: cookie } });
+    assert.equal((await detail.json()).body, '# Registro\n\nTermoexclusivodocumento');
+    assert.deepEqual(store.search({ query: 'Termoexclusivodocumento' }), []);
+    const documentUrl = base + '/api/documents/' + savedDoc.id;
+    const editDocument = { title: 'Reunião revisada', body: '# Ata revisada' };
+    const changes = { Cookie: cookie, 'X-Sherlock-Panel': '1', 'Content-Type': 'application/json' };
+    const editResponse = await fetch(documentUrl, {
+      method: 'PUT', headers: changes, body: JSON.stringify(editDocument),
+    });
+    assert.equal(editResponse.status, 200);
+    assert.deepEqual(await editResponse.json(), { ...savedDoc, ...editDocument });
+    assert.equal((await fetch(documentUrl, { method: 'DELETE' })).status, 401);
+    assert.equal((await fetch(documentUrl, { method: 'DELETE', headers: changes })).status, 204);
+    assert.equal((await fetch(documentUrl, { headers: changes })).status, 404);
+    assert.equal((await fetch(documentUrl, {
+      method: 'PUT', headers: changes, body: JSON.stringify(editDocument),
+    })).status, 404);
     const created = await client.callTool({ name: 'criar_memoria', arguments: example });
     assert.equal(created.isError ?? false, false);
     const { id, version } = JSON.parse(created.content[0].text);

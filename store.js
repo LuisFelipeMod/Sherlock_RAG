@@ -50,6 +50,12 @@ export function openStore(path, { readOnly = false } = {}) {
       updatedAt TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
       note_id UNINDEXED, chunk UNINDEXED, title, body,
       tokenize = 'unicode61 remove_diacritics 2'
@@ -88,6 +94,15 @@ export function openStore(path, { readOnly = false } = {}) {
   }
 
   return {
+    documents: readOnly ? undefined : {
+      list: () => db.prepare('SELECT id, title, createdAt FROM documents ORDER BY id DESC').all(),
+      get: (id) => db.prepare('SELECT * FROM documents WHERE id = ?').get(id),
+      create: ({ title, body }) => db.prepare('INSERT INTO documents (title, body, createdAt) VALUES (?, ?, ?) RETURNING id, title, createdAt')
+        .get(title, body, new Date().toISOString()),
+      update: (id, { title, body }) => db.prepare('UPDATE documents SET title = ?, body = ? WHERE id = ? RETURNING *')
+        .get(title, body, id),
+      remove: (id) => db.prepare('DELETE FROM documents WHERE id = ?').run(id).changes > 0,
+    },
     sessions: readOnly ? undefined : openSessions(db),
     plans: readOnly ? undefined : openPlanStore(db),
     get: (id) => get.get(id),

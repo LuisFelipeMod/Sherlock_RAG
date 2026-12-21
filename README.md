@@ -104,7 +104,13 @@ Abra **Dispositivos** no painel ou acesse [a página local de dispositivos](http
 
 Para distinguir acessos com chaves diferentes, mantenha a chave principal em `RAG_ADMIN_TOKEN` e, se necessário, cadastre outras em `RAG_ADMIN_TOKENS`, separadas por vírgula. Cada uma concede acesso administrativo completo. Reinicie o serviço após a alteração. Remover uma chave encerra as sessões associadas a ela. Os conectores MCP usam chaves de leitura separadas e fazem chamadas sem sessão de navegador.
 
-A chave opcional `RAG_MASTER_TOKEN` autentica no painel e no MCP, com acesso a todas as ferramentas, inclusive as de escrita. Seu valor deve ser diferente das outras chaves configuradas. Para uma instalação com uma única chave de acesso, basta configurar `RAG_MASTER_TOKEN`.
+A chave opcional `RAG_MASTER_TOKEN` autentica no painel e no MCP. Ao entrar com ela, o chat também pode usar todas as ferramentas, incluindo `criar_memoria` e `atualizar_memoria`. Seu valor deve ser diferente das outras chaves configuradas. Para uma instalação com uma única chave de acesso, basta configurar `RAG_MASTER_TOKEN`.
+
+## Documentos Markdown
+
+Em **Documentos**, crie e consulte registros separados da memória. O texto é salvo no SQLite da instalação e pode ser copiado para o chat ou baixado como arquivo `.md`. Documentos não entram na busca de memória. Para usá-los em uma conversa, copie e envie o conteúdo manualmente.
+
+Para guardar uma conversa, peça ao Sherlock que crie um documento. A ferramenta MCP `criar_documento` também está disponível para clientes com chave de escrita. A criação ocorre apenas quando solicitada e a ferramenta retorna o título e o identificador do registro.
 
 ## Alimentar o perfil e os projetos
 

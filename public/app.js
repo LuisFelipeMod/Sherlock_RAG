@@ -1,6 +1,7 @@
 import './pwa.js';
 import { createDevices } from './devices.js';
 import { createChat } from './chat.js';
+import { createDocuments } from './documents.js';
 
 const byId = (id) => document.getElementById(id);
 const login = byId('login');
@@ -20,6 +21,7 @@ const more = byId('more');
 const memoryTab = byId('memory-tab');
 const chatTab = byId('chat-tab');
 const devicesTab = byId('devices-tab');
+const documentsTab = byId('documents-tab');
 const mcpToolsTab = byId('mcp-tools-tab');
 const mcpToolsView = byId('mcp-tools-view');
 const mcpToolsList = byId('mcp-tools-list');
@@ -121,6 +123,7 @@ function showEditor(note) {
 
 function lock() {
   chat.endSession();
+  documents.clear();
   generation++;
   devices.clear();
   mcpToolsRequest?.abort();
@@ -457,7 +460,8 @@ function renderRoute() {
   const showChat = /^\/chat\/?$/i.test(location.pathname);
   const showDevices = /^\/dispositivos\/?$/i.test(location.pathname);
   const showMcpTools = /^\/mcp-tools\/?$/i.test(location.pathname);
-  const active = showChat ? chatTab : showDevices ? devicesTab : showMcpTools ? mcpToolsTab : memoryTab;
+  const showDocuments = /^\/documentos\/?$/i.test(location.pathname);
+  const active = showChat ? chatTab : showDevices ? devicesTab : showMcpTools ? mcpToolsTab : showDocuments ? documentsTab : memoryTab;
   document.title = 'Sherlock · ' + (active === memoryTab ? 'Memória pessoal' : active.textContent);
   memoryView.hidden = active !== memoryTab;
   byId('chat-panel').hidden = !showChat;
@@ -469,7 +473,8 @@ function renderRoute() {
   setReading(false);
   byId('devices-view').hidden = !showDevices;
   mcpToolsView.hidden = !showMcpTools;
-  for (const tab of [memoryTab, chatTab, devicesTab, mcpToolsTab]) {
+  byId('documents-view').hidden = !showDocuments;
+  for (const tab of [memoryTab, chatTab, devicesTab, mcpToolsTab, documentsTab]) {
     if (tab === active) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
@@ -477,6 +482,8 @@ function renderRoute() {
   if (showDevices && !workspace.hidden) void devices.refresh();
   if (showMcpTools && !workspace.hidden) void loadMcpTools();
   else mcpToolsRequest?.abort();
+  if (showDocuments && !workspace.hidden) void documents.refresh();
+  else documents.clear();
 }
 
 function navigate(path, state = null) {
@@ -497,7 +504,8 @@ const chat = createChat({
   },
 });
 const devices = createDevices({ request, lock });
-for (const link of [memoryTab, chatTab, devicesTab, mcpToolsTab]) {
+const documents = createDocuments({ request, dates });
+for (const link of [memoryTab, chatTab, devicesTab, mcpToolsTab, documentsTab]) {
   link.addEventListener('click', (event) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

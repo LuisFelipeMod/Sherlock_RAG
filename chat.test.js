@@ -18,7 +18,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const request = JSON.parse(body);
     requests.push(request);
     const toolNames = request.tools.map(({ name }) => name);
-    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo']);
+    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento']);
     if (url === 'https://api.openai.com/v1/responses') {
       assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
       assert.equal(request.store, false);
@@ -173,7 +173,7 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     assert.equal(request.generation_config.thinking_level, 'high');
     assert.match(request.system_instruction, /consulte as ferramentas/);
     assert.deepEqual(request.tools.map(({ name }) => name), [
-      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo',
+      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento',
     ]);
     assert.equal(request.tools[0].parameters.properties.query.type, 'string');
     if (++calls === 1) {
@@ -265,6 +265,114 @@ test('o chat transcreve áudio autenticado sem usar o provedor de conversa', asy
     assert.equal(calls, 2);
   } finally {
     if (http.listening) await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
+
+test('o chat cria documento solicitado sem expô-lo nas fontes da memória', async () => {
+  const store = openStore(':memory:');
+  const http = createServer();
+  let turns = 0;
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: [mcpToken], port,
+      chat: { openai: { key: 'teste', model: 'teste' } },
+      fetchModel: async (_url, { body }) => {
+        const input = JSON.parse(body).input;
+        if (++turns === 1) return Response.json({ status: 'completed', output: [{
+          type: 'function_call', call_id: 'documento', name: 'criar_documento',
+          arguments: JSON.stringify({ title: 'Resumo', body: '# Conversa\n\nInformação reservada.' }),
+        }] });
+        assert.equal(JSON.parse(input.at(-1).output).title, 'Resumo');
+        return Response.json({ status: 'completed', output: [{
+          type: 'message', content: [{ type: 'output_text', text: 'Documento criado.' }],
+        }] });
+      },
+    }));
+    const base = `http://127.0.0.1:${port}/api`;
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const response = await fetch(base + '/chat', {
+      method: 'POST', headers, body: JSON.stringify({
+        provider: 'openai', messages: [{ role: 'user', content: 'Crie um documento com o resumo.' }],
+      }),
+    });
+    assert.deepEqual(await response.json(), { answer: 'Documento criado.', sources: [] });
+    const list = await (await fetch(base + '/documents', { headers })).json();
+    assert.equal(list.length, 1);
+    assert.equal(list[0].body, undefined);
+    const saved = await (await fetch(base + '/documents/' + list[0].id, { headers })).json();
+    assert.equal(saved.body, '# Conversa\n\nInformação reservada.');
+    assert.deepEqual(store.search({ query: 'reservada' }), []);
+    assert.equal((await fetch(base + '/documents/' + list[0].id)).status, 401);
+  } finally {
+    if (http.listening) await new Promise(resolve => http.close(resolve));
+    store.close();
+  }
+});
+
+test('o chat libera todas as ferramentas para o login com a chave mestra', async () => {
+  const masterToken = 'm'.repeat(43);
+  const store = openStore(':memory:');
+  const http = createServer();
+  const baseTools = ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento'];
+  const note = { title: 'Projeto teste', category: 'projeto', body: 'Descrição inicial.' };
+  const toolCall = (name, args) => Response.json({ status: 'completed', output: [{
+    type: 'function_call', call_id: name, name, arguments: JSON.stringify(args),
+  }] });
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    http.on('request', createApp(store, {
+      adminToken, masterToken, mcpTokens: [mcpToken], port,
+      chat: { openai: { key: 'teste', model: 'teste' } },
+      fetchModel: async (_url, { body }) => {
+        const { input, tools } = JSON.parse(body);
+        const master = input[0].content === 'Crie e atualize uma nota.';
+        const names = tools.map(({ name }) => name);
+        assert.deepEqual(names, master ? [...baseTools, 'criar_memoria', 'atualizar_memoria'] : baseTools);
+        const item = input.at(-1);
+        if (item.role === 'user') return toolCall('criar_memoria', note);
+        if (master && item.call_id === 'criar_memoria') {
+          const saved = JSON.parse(item.output);
+          return toolCall('atualizar_memoria', { id: saved.id, version: saved.version, body: 'Descrição atualizada.' });
+        }
+        if (master) assert.equal(JSON.parse(item.output).body, 'Descrição atualizada.');
+        else assert.equal(item.output, 'Ferramenta ou argumentos inválidos.');
+        return Response.json({ status: 'completed', output: [{
+          type: 'message', content: [{ type: 'output_text', text: 'Pedido processado.' }],
+        }] });
+      },
+    }));
+    const base = `http://127.0.0.1:${port}/api`;
+    async function chatAs(token, content) {
+      const login = await fetch(base + '/session', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token },
+      });
+      assert.equal(login.status, 204);
+      const response = await fetch(base + '/chat', {
+        method: 'POST',
+        headers: {
+          Cookie: login.headers.getSetCookie()[0].split(';')[0],
+          'Content-Type': 'application/json',
+          'X-Sherlock-Panel': '1',
+        },
+        body: JSON.stringify({ provider: 'openai', messages: [{ role: 'user', content }], canWriteNotes: true }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { answer: 'Pedido processado.', sources: [] });
+    }
+    await chatAs(adminToken, 'Crie uma nota.');
+    assert.equal(store.list().length, 0);
+    await chatAs(masterToken, 'Crie e atualize uma nota.');
+    const [saved] = store.export();
+    assert.equal(saved.body, 'Descrição atualizada.');
+    assert.equal(saved.version, 2);
+  } finally {
+    if (http.listening) await new Promise(resolve => http.close(resolve));
     store.close();
   }
 });

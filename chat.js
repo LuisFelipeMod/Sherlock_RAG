@@ -249,7 +249,8 @@ const invalidCall = { content: 'Ferramenta ou argumentos inválidos.', isError: 
 const toolArguments = z.record(z.string(), z.unknown());
 
 async function callMemory(client, tools, call, sources, signal) {
-  if (!tools.some(({ name }) => name === call.name)) return invalidCall;
+  const tool = tools.find(({ name }) => name === call.name);
+  if (!tool) return invalidCall;
   let input = call.arguments;
   if (typeof input === 'string') {
     try { input = JSON.parse(input); } catch { return invalidCall; }
@@ -258,7 +259,7 @@ async function callMemory(client, tools, call, sources, signal) {
   if (!parsed.success) return invalidCall;
   const result = await client.callTool({ name: call.name, arguments: parsed.data }, undefined, { signal });
   const content = result.content.filter(({ type }) => type === 'text').map((block) => block.text).join('\n');
-  if (!result.isError) {
+  if (!result.isError && tool.annotations?.readOnlyHint) {
     const data = JSON.parse(content);
     for (const { id, title, source, updatedAt } of (Array.isArray(data) ? data : [data])) {
       if (Number.isInteger(id)) sources.set(id, { id, title, source, updatedAt });
@@ -274,10 +275,11 @@ async function answer(memoryServer, provider, { messages, effort, voice, listeni
   try {
     await memoryServer.connect(remote);
     await client.connect(local, { signal });
-    const { tools: discovered } = await client.listTools(undefined, { signal });
-    const tools = discovered.filter(({ annotations }) => annotations?.readOnlyHint);
+    const { tools } = await client.listTools(undefined, { signal });
     const instructions = [
       'Você é o chat do Sherlock. Responda no idioma da pergunta.',
+      'Quando o usuário pedir para criar ou guardar um documento, use criar_documento com o conteúdo solicitado. Nunca use documentos como memória ou contexto sem que o usuário os envie.',
+      'Acione ferramentas de escrita somente quando o usuário solicitar a alteração ou criação. Para atualizar uma nota, consulte ler_memoria para obter a versão atual antes de usar atualizar_memoria.',
       client.getInstructions(),
       'Quando a pergunta depender da base, consulte as ferramentas neste turno. Se a busca não trouxer dados relevantes, informe isso. Nunca invente fontes.',
       'Este chat não tem navegação. Se o usuário enviar apenas o link de uma vaga, peça que cole a descrição completa conforme a orientação da ferramenta.',
@@ -391,7 +393,7 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
         }, fetchModel)
         : providers.find((item) => item.id === id);
       if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
-      const result = await answer(createMemoryServer(), provider, prompt, signal);
+      const result = await answer(createMemoryServer(res.locals.credentialIndex), provider, prompt, signal);
       if (!res.destroyed) res.json(result);
     } catch (error) {
       if (res.destroyed) return;

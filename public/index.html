@@ -17,6 +17,7 @@
       <nav id="workspace-nav" class="workspace-nav" hidden aria-label="Áreas do Sherlock">
         <a id="memory-tab" href="/" aria-current="page">Minha base</a>
         <a id="chat-tab" href="/chat">Chat</a>
+        <a id="documents-tab" href="/documentos">Documentos</a>
         <a id="devices-tab" href="/dispositivos">Dispositivos</a>
         <a id="mcp-tools-tab" href="/mcp-tools">mcp tools</a>
       </nav>
@@ -130,6 +131,54 @@
         <p>Cada sessão corresponde a um perfil de navegador. Desconecte um dispositivo para exigir a chave no próximo acesso.</p>
         <p id="device-status" role="status"></p>
         <ul id="device-list"></ul>
+      </section>
+      <section id="documents-view" aria-labelledby="documents-heading" hidden>
+        <div class="heading">
+          <h1 id="documents-heading">Documentos</h1>
+          <button id="document-new" class="primary" type="button">+ Novo documento</button>
+        </div>
+        <p>Documentos Markdown para consulta. Envie o conteúdo ao chat quando quiser utilizá-lo em uma conversa.</p>
+        <p id="documents-status" role="status"></p>
+        <div class="layout documents-layout">
+          <ul id="documents-list" class="documents-list"></ul>
+          <article id="document-reader" class="card reader" hidden>
+            <h2 id="document-title"></h2>
+            <p id="document-date"></p>
+            <div id="document-content" class="chat-body"></div>
+            <div class="actions document-actions">
+              <button id="document-copy" type="button">Copiar conteúdo</button>
+              <button id="document-download" type="button">Baixar .md</button>
+            </div>
+          </article>
+        </div>
+        <dialog id="document-editor" class="card editor" aria-labelledby="document-editor-heading">
+          <h2 id="document-editor-heading">Novo documento</h2>
+          <form id="document-form">
+            <label for="document-name">Título</label>
+            <input id="document-name" required maxlength="150">
+            <label for="document-body">Conteúdo Markdown</label>
+            <textarea id="document-body" required maxlength="45000" rows="12"></textarea>
+            <div class="actions form-actions">
+              <button class="primary" type="submit">Salvar documento</button>
+              <button id="document-cancel" type="button">Cancelar</button>
+            </div>
+            <p id="document-error" class="error" role="alert"></p>
+          </form>
+        </dialog>
+        <template id="document-row-actions">
+          <div class="actions document-row-actions">
+            <button type="button" class="plain document-edit" title="Editar">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m15 5 4 4M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"></path>
+              </svg>
+            </button>
+            <button type="button" class="plain danger document-delete" title="Excluir">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"></path>
+              </svg>
+            </button>
+          </div>
+        </template>
       </section>
       <section id="mcp-tools-view" aria-labelledby="mcp-tools-heading" hidden>
         <h1 id="mcp-tools-heading">Ferramentas MCP</h1>

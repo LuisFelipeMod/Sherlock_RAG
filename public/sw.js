@@ -3,7 +3,7 @@ const cachePrefix = 'sherlock-pwa-offline-';
 const cacheName = cachePrefix + 'v1';
 const offlinePage = '/offline.html';
 const offlineAssets = [offlinePage, '/offline.css', '/icons/sherlock-192.png'];
-const panelRoutes = new Set(['/', '/index.html', '/chat', '/chat/', '/dispositivos', '/dispositivos/', '/mcp-tools', '/mcp-tools/']);
+const panelRoutes = new Set(['/', '/index.html', '/chat', '/chat/', '/dispositivos', '/dispositivos/', '/mcp-tools', '/mcp-tools/', '/documentos', '/documentos/']);
 
 self.addEventListener('install', (event) => {
   const files = offlineAssets.map((path) => new Request(path, {
