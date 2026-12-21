@@ -18,7 +18,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const request = JSON.parse(body);
     requests.push(request);
     const toolNames = request.tools.map(({ name }) => name);
-    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento']);
+    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento']);
     if (url === 'https://api.openai.com/v1/responses') {
       assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
       assert.equal(request.store, false);
@@ -32,7 +32,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
           { type: 'message', content: [{ type: 'output_text', text: 'Sexta.' }] },
         ] });
       }
-      if (request.input.at(-1).content === 'Otimize meu CV para esta vaga: Python obrigatório.') {
+      if (request.input.at(-1).content?.startsWith('Otimize meu CV para esta vaga: Python obrigatório.')) {
         assert.match(request.instructions, /acione otimizar_curriculo/);
         return Response.json({ status: 'completed', output: [
           { type: 'function_call', call_id: 'call_cv', name: 'otimizar_curriculo',
@@ -43,8 +43,20 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
         const workflow = JSON.parse(request.input.at(-1).output);
         assert.equal(workflow.status, 'vaga_disponivel');
         assert.ok(workflow.etapas.some((step) => step.includes('nota estimada de ATS')));
+        if (request.input[0].content.includes('Automação')) {
+          return Response.json({ status: 'completed', output: [{
+            type: 'function_call', call_id: 'call_pdf', name: 'gerar_curriculo_pdf',
+            arguments: JSON.stringify({ titulo: 'Currículo', curriculo_markdown: '# Currículo\n\nAutomação em Python.' }),
+          }] });
+        }
         return Response.json({ status: 'completed', output: [
           { type: 'message', content: [{ type: 'output_text', text: 'Envie seu currículo base.' }] },
+        ] });
+      }
+      if (request.input.at(-1).call_id === 'call_pdf') {
+        assert.deepEqual(JSON.parse(request.input.at(-1).output), { arquivo: 'curriculo.pdf' });
+        return Response.json({ status: 'completed', output: [
+          { type: 'message', content: [{ type: 'output_text', text: '# Currículo\n\nAutomação em Python.' }] },
         ] });
       }
       if (request.input.at(-1).role === 'user') {
@@ -125,6 +137,14 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const cv = await ask('openai', [{ role: 'user', content: 'Otimize meu CV para esta vaga: Python obrigatório.' }]);
     assert.equal(cv.status, 200);
     assert.deepEqual(await cv.json(), { answer: 'Envie seu currículo base.', sources: [] });
+    const finishedCv = await ask('openai', [{ role: 'user', content: 'Otimize meu CV para esta vaga: Python obrigatório. Experiência: Automação em Python.' }]);
+    assert.equal(finishedCv.status, 200);
+    const { answer, attachments } = await finishedCv.json();
+    assert.match(answer, /Automação em Python/);
+    assert.equal(attachments.length, 1);
+    assert.equal(attachments[0].name, 'curriculo.pdf');
+    assert.equal(attachments[0].mimeType, 'application/pdf');
+    assert.equal(Buffer.from(attachments[0].base64, 'base64').subarray(0, 5).toString(), '%PDF-');
     for (const [code, expected] of [
       ['insufficient_quota', /cota está esgotada/],
       ['rate_limit_exceeded', /temporariamente/],
@@ -173,7 +193,7 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     assert.equal(request.generation_config.thinking_level, 'high');
     assert.match(request.system_instruction, /consulte as ferramentas/);
     assert.deepEqual(request.tools.map(({ name }) => name), [
-      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento',
+      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento',
     ]);
     assert.equal(request.tools[0].parameters.properties.query.type, 'string');
     if (++calls === 1) {
@@ -317,7 +337,7 @@ test('o chat libera todas as ferramentas para o login com a chave mestra', async
   const masterToken = 'm'.repeat(43);
   const store = openStore(':memory:');
   const http = createServer();
-  const baseTools = ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'criar_documento'];
+  const baseTools = ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento'];
   const note = { title: 'Projeto teste', category: 'projeto', body: 'Descrição inicial.' };
   const toolCall = (name, args) => Response.json({ status: 'completed', output: [{
     type: 'function_call', call_id: name, name, arguments: JSON.stringify(args),

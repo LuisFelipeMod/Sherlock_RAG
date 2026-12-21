@@ -95,7 +95,7 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       assert.equal(client.getServerVersion()?.name, 'sherlock');
       assert.equal(client.getServerVersion()?.title, 'Sherlock');
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 4);
+      assert.equal(tools.length, 5);
       assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
       const result = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'logistica' } });
       assert.equal(JSON.parse(result.content[0].text)[0].id, note.id);
@@ -117,6 +117,12 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       const ready = await runCvTool({ descricao_vaga: description });
       assert.equal(ready.status, 'vaga_disponivel');
       assert.equal(ready.vaga.descricao, description);
+      const pdf = await client.callTool({ name: 'gerar_curriculo_pdf', arguments: {
+        titulo: 'Currículo', curriculo_markdown: '# Currículo\n\nDesenvolvimento de APIs.',
+      } });
+      const file = pdf.content.find(({ type }) => type === 'resource')?.resource;
+      assert.equal(file?.mimeType, 'application/pdf');
+      assert.equal(Buffer.from(file.blob, 'base64').subarray(0, 5).toString(), '%PDF-');
       assert.match(ready.etapas.join('\n'), /Match \/ Parcial \/ Gap/);
       assert.match(ready.etapas.join('\n'), /nota estimada de ATS de 0 a 100/);
       assert.match(ready.etapas.join('\n'), /sugira melhorias específicas/);

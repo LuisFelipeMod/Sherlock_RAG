@@ -249,7 +249,9 @@ export function createChat({ request, dates, onOpenNote }) {
     conversationId = conversation.id;
     conversationMessages = conversation.messages;
     savedConversation = conversation.saved;
-    for (const message of conversationMessages) renderMessage(message.role, message.content, message.sources ?? []);
+    for (const message of conversationMessages) {
+      renderMessage(message.role, message.content, message.sources ?? [], message.attachments);
+    }
     try {
       window.sessionStorage.setItem(activeConversationKey, conversationId);
       window.localStorage.setItem(activeConversationKey, conversationId);
@@ -337,7 +339,7 @@ export function createChat({ request, dates, onOpenNote }) {
     scroll.scrollTop = scroll.scrollHeight;
   }
 
-  function renderMessage(role, text, sources = []) {
+  function renderMessage(role, text, sources = [], attachments = []) {
     const item = document.createElement('li');
     item.className = `chat-message ${role}`;
     const author = document.createElement('strong');
@@ -348,6 +350,30 @@ export function createChat({ request, dates, onOpenNote }) {
     if (role === 'assistant') body.innerHTML = markdown.render(text);
     else body.textContent = text;
     item.append(author, body);
+
+    if (Array.isArray(attachments)) {
+      for (const file of attachments) {
+        if (file?.mimeType !== 'application/pdf' || typeof file.base64 !== 'string') continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'chat-pdf-download';
+        button.textContent = 'Baixar currículo em PDF';
+        button.addEventListener('click', () => {
+          try {
+            const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+            const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'curriculo.pdf';
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          } catch {
+            error.textContent = 'Não foi possível baixar o currículo em PDF.';
+          }
+        });
+        item.append(button);
+      }
+    }
 
     if (sources.length) {
       const details = document.createElement('details');
@@ -529,11 +555,11 @@ export function createChat({ request, dates, onOpenNote }) {
         }),
         signal: controller.signal,
       });
-      const { answer, sources } = await response.json();
+      const { answer, sources, attachments } = await response.json();
       if (pending !== controller) return;
       if (usesPlan) renderPlanUsage(response.headers);
-      renderMessage('assistant', answer, sources);
-      conversationMessages.push(user, { role: 'assistant', content: answer, sources });
+      renderMessage('assistant', answer, sources, attachments);
+      conversationMessages.push(user, { role: 'assistant', content: answer, sources, attachments });
       if (!saveConversation()) return;
       status.textContent = 'Resposta recebida.';
       voice.reply(answer, voiceSession);

@@ -256,6 +256,7 @@ body:has(.chat-panel:not([hidden])) { display: flex; flex-direction: column; hei
 .chat-sources ul { margin: 4px 0 0; padding-left: 18px; }
 .chat-sources button { background: transparent; color: var(--accent); text-align: left; border: 0; padding: 4px 0; text-decoration: underline; }
 .chat-sources p { margin: -5px 0 4px; }
+.chat-pdf-download { display: block; margin-top: 12px; color: var(--accent); }
 .chat-form { width: min(100%, 820px); margin: 0 auto; }
 .chat-voice { flex-wrap: wrap; margin-bottom: 8px; }
 .chat-voice button { font-size: .875rem; border-radius: 24px; }

@@ -248,7 +248,7 @@ function gemini({ key, model }, fetchModel) {
 const invalidCall = { content: 'Ferramenta ou argumentos inválidos.', isError: true };
 const toolArguments = z.record(z.string(), z.unknown());
 
-async function callMemory(client, tools, call, sources, signal) {
+async function callMemory(client, tools, call, sources, attachments, signal) {
   const tool = tools.find(({ name }) => name === call.name);
   if (!tool) return invalidCall;
   let input = call.arguments;
@@ -259,6 +259,13 @@ async function callMemory(client, tools, call, sources, signal) {
   if (!parsed.success) return invalidCall;
   const result = await client.callTool({ name: call.name, arguments: parsed.data }, undefined, { signal });
   const content = result.content.filter(({ type }) => type === 'text').map((block) => block.text).join('\n');
+  if (!result.isError && call.name === 'gerar_curriculo_pdf') {
+    for (const block of result.content) {
+      if (block.type === 'resource' && block.resource.mimeType === 'application/pdf' && block.resource.blob) {
+        attachments.push({ name: 'curriculo.pdf', mimeType: 'application/pdf', base64: block.resource.blob });
+      }
+    }
+  }
   if (!result.isError && tool.annotations?.readOnlyHint) {
     const data = JSON.parse(content);
     for (const { id, title, source, updatedAt } of (Array.isArray(data) ? data : [data])) {
@@ -272,6 +279,7 @@ async function answer(memoryServer, provider, { messages, effort, voice, listeni
   const client = new Client({ name: 'sherlock-chat', version: '0.1.0' });
   const [local, remote] = InMemoryTransport.createLinkedPair();
   const sources = new Map();
+  const attachments = [];
   try {
     await memoryServer.connect(remote);
     await client.connect(local, { signal });
@@ -304,7 +312,7 @@ async function answer(memoryServer, provider, { messages, effort, voice, listeni
       const { text, calls, append } = await provider.complete({ history, instructions, tools, effort, signal, onText });
       if (!calls.length) {
         if (!text.trim()) throw new ChatError(502, 'O provedor não retornou texto. Reformule a pergunta e tente novamente.');
-        return { answer: text.trim(), sources: [...sources.values()] };
+        return { answer: text.trim(), sources: [...sources.values()], ...(attachments.length && { attachments }) };
       }
       if (displayed) emit({ reset: true });
       remaining -= calls.length;
@@ -312,7 +320,7 @@ async function answer(memoryServer, provider, { messages, effort, voice, listeni
       const results = await Promise.all(calls.map(async (call) => ({
         id: call.id,
         name: call.name,
-        ...await callMemory(client, tools, call, sources, signal),
+        ...await callMemory(client, tools, call, sources, attachments, signal),
       })));
       append(results);
     }
