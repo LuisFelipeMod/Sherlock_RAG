@@ -27,6 +27,8 @@ const activeConversationKey = 'sherlock.activeConversation';
 const modelKey = ({ id, model }) => id.includes(':') ? id : `${id}:${model}`;
 const modelLabel = ({ label, model }) => `${label} · ${model}`;
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
+const quotaResume = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const geminiQuotaMessage = 'Modelos Gemini que atingiram um limite foram ocultados. Use Recarregar modelos para atualizar a lista.';
 
 function readHiddenModels() {
   try {
@@ -447,7 +449,10 @@ export function createChat({ request, dates, onOpenNote }) {
       ]);
       const options = await providerResponse.json();
       const geminiStatus = providerResponse.headers.get('X-Sherlock-Gemini-Catalog');
-      if (geminiStatus === 'unavailable') {
+      const geminiLimited = providerResponse.headers.get('X-Sherlock-Gemini-Quota') === 'limited';
+      if (geminiLimited) {
+        planMessage ||= geminiQuotaMessage;
+      } else if (geminiStatus === 'unavailable') {
         planMessage ||= 'Não foi possível listar os modelos Gemini. O modelo configurado continua disponível; tente atualizar a lista.';
       } else if (geminiStatus === 'empty') {
         planMessage ||= 'O catálogo do Gemini não retornou modelos para o chat. Você pode tentar o modelo configurado.';
@@ -478,7 +483,7 @@ export function createChat({ request, dates, onOpenNote }) {
       catalog = options;
       let placeholder;
       if (!options.length) {
-        placeholder = 'Nenhum modelo configurado';
+        placeholder = geminiLimited ? 'Nenhum modelo disponível' : 'Nenhum modelo configurado';
         providerStatus.textContent = plan.enabled
           ? 'Conecte seu plano ChatGPT ou configure uma chave de API no servidor.'
           : 'Configure OPENAI_API_KEY, ANTHROPIC_API_KEY ou GEMINI_API_KEY no servidor para ativar o chat.';
@@ -542,7 +547,8 @@ export function createChat({ request, dates, onOpenNote }) {
     const history = conversationMessages.slice(-12).map(({ role, content }) => ({
       role, content: role === 'assistant' ? content.slice(0, 8000) : content,
     }));
-    const usesPlan = provider.value.startsWith('chatgpt:');
+    const providerId = provider.value;
+    const usesPlan = providerId.startsWith('chatgpt:');
     const controller = new AbortController();
     pending = controller;
     const item = renderMessage(user.role, content);
@@ -556,7 +562,7 @@ export function createChat({ request, dates, onOpenNote }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          provider: provider.value,
+          provider: providerId,
           effort: effort.value || undefined,
           messages: [...history, user],
           ...(voiceSession && { voice: true, listeningContext: listeningContext || undefined }),
@@ -579,6 +585,15 @@ export function createChat({ request, dates, onOpenNote }) {
       if (!input.value) input.value = content;
       status.textContent = '';
       error.textContent = failure.message;
+      if (failure.headers?.get('X-Sherlock-Gemini-Quota') === 'limited') {
+        catalog = catalog.filter(({ id }) => id !== providerId);
+        loaded = Boolean(catalog.length);
+        renderProviders({ placeholder: loaded ? 'Escolha outro modelo' : 'Nenhum modelo disponível' });
+        providerStatus.textContent = geminiQuotaMessage;
+        retry.hidden = false;
+        const wait = Number(failure.headers.get('Retry-After'));
+        if (wait > 0) error.textContent += ` Recarregue a lista a partir de ${quotaResume.format(Date.now() + wait * 1000)}.`;
+      }
     } finally {
       if (pending === controller) {
         pending = undefined;

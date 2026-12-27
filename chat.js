@@ -22,6 +22,12 @@ const chatInput = z.object({
 const maxToolCalls = 8;
 const maxOutputTokens = 4096;
 const geminiApi = 'https://generativelanguage.googleapis.com/v1beta';
+const pacificDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric',
+});
+const pacificOffset = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Los_Angeles', timeZoneName: 'shortOffset',
+});
 
 class ChatError extends Error {
   constructor(status, message) {
@@ -30,7 +36,39 @@ class ChatError extends Error {
   }
 }
 
-async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents, invalidRequest } = {}) {
+class GeminiQuotaError extends ChatError {
+  constructor(until) {
+    super(429, 'O Gemini atingiu um limite para este modelo. Escolha outro ou recarregue a lista após o prazo de espera.');
+    this.until = until;
+  }
+}
+
+function nextPacificMidnight(now) {
+  const { year, month, day } = Object.fromEntries(pacificDate.formatToParts(now).map(({ type, value }) => [type, Number(value)]));
+  const midnightInUtc = Date.UTC(year, month - 1, day + 1);
+  // At 07:00 UTC Los Angeles is still on the offset in effect at that day's midnight.
+  const zone = pacificOffset.formatToParts(midnightInUtc + 7 * 3600_000).find(({ type }) => type === 'timeZoneName').value;
+  return midnightInUtc - Number(zone.slice(3)) * 3600_000;
+}
+
+function geminiQuotaUntil(headers, details) {
+  const now = Date.now();
+  const entries = Array.isArray(details) ? details : [];
+  const retryInfo = entries.find((entry) => entry?.['@type'] === 'type.googleapis.com/google.rpc.RetryInfo');
+  const delay = typeof retryInfo?.retryDelay === 'string' && /^(\d+(?:\.\d+)?)s$/.exec(retryInfo.retryDelay);
+  const retryAfter = headers.get('Retry-After');
+  const fromHeader = /^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1000 : Date.parse(retryAfter);
+  const violations = entries.find((entry) => entry?.['@type'] === 'type.googleapis.com/google.rpc.QuotaFailure')?.violations;
+  const daily = Array.isArray(violations) && violations.some((violation) => {
+    const quota = `${violation?.quotaId ?? ''} ${violation?.quotaMetric ?? ''}`;
+    return /per[ _-]?day/i.test(quota) && /requests?/i.test(quota);
+  });
+  const providerUntil = Math.max(Number.isFinite(fromHeader) ? fromHeader : 0, delay ? now + Number(delay[1]) * 1000 : 0);
+  if (daily) return Math.max(nextPacificMidnight(now), providerUntil);
+  return providerUntil > now ? providerUntil : now + 60_000;
+}
+
+async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents, invalidRequest, onRateLimit } = {}) {
   const response = await fetchModel(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -51,6 +89,7 @@ async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, r
   }
   if (response.status === 429) {
     const detail = await response.json().catch(() => null);
+    if (onRateLimit) throw onRateLimit(response.headers, detail?.error?.details);
     const code = detail?.error?.code;
     const type = detail?.error?.type;
     if (code === 'credit_balance_exhausted') {
@@ -220,7 +259,10 @@ function gemini({ key, model }, fetchModel) {
           max_output_tokens: maxOutputTokens,
           ...(effort ? { thinking_level: effort } : {}),
         },
-      }, signal, { invalidRequest: 'O Gemini recusou a solicitação. Tente o nível de raciocínio padrão ou outro modelo com suporte a ferramentas.' });
+      }, signal, {
+        invalidRequest: 'O Gemini recusou a solicitação. Tente o nível de raciocínio padrão ou outro modelo com suporte a ferramentas.',
+        onRateLimit: (headers, details) => new GeminiQuotaError(geminiQuotaUntil(headers, details)),
+      });
       if (!Array.isArray(steps) || !['completed', 'requires_action'].includes(status)) {
         throw new ChatError(502, 'O Gemini retornou uma resposta incompleta.');
       }
@@ -383,6 +425,13 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
     config.anthropic?.key && anthropic(config.anthropic, fetchModel),
   ].filter(Boolean);
   const configuredGemini = config.gemini?.key ? gemini(config.gemini, fetchModel) : undefined;
+  const geminiQuota = new Map();
+
+  function geminiBlockedUntil(model) {
+    const until = geminiQuota.get(model);
+    if (until > Date.now()) return until;
+    geminiQuota.delete(model);
+  }
 
   let geminiCatalog;
   let catalogExpires = 0;
@@ -432,18 +481,19 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
   api.get('/chat/providers', async (_req, res) => {
     const options = providers.map(({ id, label, model }) => ({ id, label, model }));
     if (configuredGemini) {
+      let models = [];
       try {
-        const models = await listGemini();
+        models = await listGemini();
         if (!models.length) res.set('X-Sherlock-Gemini-Catalog', 'empty');
-        else {
-          return res.json([...options, ...models.map((model) => ({
-            id: model === config.gemini.model ? 'gemini' : `gemini:${model}`, label: 'Gemini', model,
-          }))]);
-        }
       } catch {
         res.set('X-Sherlock-Gemini-Catalog', 'unavailable');
       }
-      options.push({ id: 'gemini', label: 'Gemini', model: configuredGemini.model });
+      if (!models.length) models = [configuredGemini.model];
+      const available = models.filter((model) => !geminiBlockedUntil(model));
+      if (available.length < models.length) res.set('X-Sherlock-Gemini-Quota', 'limited');
+      options.push(...available.map((model) => ({
+        id: model === configuredGemini.model ? 'gemini' : `gemini:${model}`, label: 'Gemini', model,
+      })));
     }
     res.json(options);
   });
@@ -453,8 +503,9 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
     const timeout = AbortSignal.timeout(90_000);
     const signal = AbortSignal.any([disconnect.signal, timeout]);
     res.once('close', () => disconnect.abort());
+    let provider;
     try {
-      let provider = id.startsWith('chatgpt:')
+      provider = id.startsWith('chatgpt:')
         ? openai({
           key: await plan.token(res), model: id.slice(8), plan: true,
           onHeaders: (headers) => forwardPlanLimits(headers, res),
@@ -469,9 +520,21 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
         provider = gemini({ ...config.gemini, model }, fetchModel);
       }
       if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
+      if (provider.id === 'gemini') {
+        const until = geminiBlockedUntil(provider.model);
+        if (until) throw new GeminiQuotaError(until);
+      }
       const result = await answer(createMemoryServer(res.locals.credentialIndex), provider, prompt, signal);
       if (!res.destroyed) res.json(result);
     } catch (error) {
+      if (error instanceof GeminiQuotaError) {
+        const until = Math.max(error.until, geminiQuota.get(provider.model) ?? 0);
+        geminiQuota.set(provider.model, until);
+        if (res.destroyed) return;
+        res.set('X-Sherlock-Gemini-Quota', 'limited');
+        res.set('Retry-After', String(Math.max(1, Math.ceil((until - Date.now()) / 1000))));
+        return res.status(error.status).json({ error: error.message });
+      }
       if (res.destroyed) return;
       if (timeout.aborted) return res.status(504).json({ error: 'A resposta demorou demais. Tente novamente.' });
       if (error instanceof PlanError) return res.status(400).json({ error: error.message });

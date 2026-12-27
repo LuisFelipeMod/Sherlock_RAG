@@ -73,6 +73,8 @@ O chat usa chaves de API da OpenAI, da Anthropic ou do Google. As chaves ficam n
 
 Para usar o Gemini, crie uma chave no Google AI Studio e configure `GEMINI_API_KEY`. Escolha um modelo em **Modelo de IA**. O chat consulta o catálogo com essa chave e exclui variantes especializadas em tarefas como geração de imagens e síntese de voz. A lista fica em cache por até cinco minutos. O acesso, as cotas e o suporte a ferramentas pela Interactions API variam por modelo. `SHERLOCK_GEMINI_MODEL` define o modelo preferido na lista e o modelo de reserva se o catálogo não puder ser carregado. [Chaves da API Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Modelos Gemini](https://ai.google.dev/gemini-api/docs/models)
 
+O catálogo não informa a cota restante. Quando o Gemini devolver HTTP 429 no chat, o Sherlock oculta o modelo até o prazo de nova tentativa ou, para o limite diário de requisições, até a próxima meia-noite no horário do Pacífico. Use **Recarregar modelos** para atualizar o seletor. [Limites do Gemini](https://aistudio.google.com/docs/rate-limits)
+
 O servidor conecta o chat ao mesmo Sherlock MCP por um transporte local em memória. Ao enviar uma pergunta, o provedor escolhido recebe até seis trocas anteriores da conversa aberta e o resultado das consultas que solicitar ao Sherlock.
 
 Abra **Conversas** para retomar um chat salvo ou use **Nova conversa** para iniciar com um contexto vazio. O histórico é salvo no navegador à medida que as respostas chegam e permanece ao recarregar a página ou reabrir o navegador no mesmo perfil e endereço. Para apagá-lo, escolha **Conversas → Limpar conversas**.

@@ -282,6 +282,72 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
   }
 });
 
+test('oculta o modelo Gemini limitado até o prazo, sem afetar os demais', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-03-08T07:58:00Z') });
+  const store = openStore(':memory:');
+  const http = createServer();
+  http.listen(0, '127.0.0.1');
+  try {
+    await once(http, 'listening');
+    const port = http.address().port;
+    const adminToken = 'a'.repeat(43);
+    const models = ['gemini-padrao', 'gemini-outro'];
+    let limitedCalls = 0;
+    const fetchModel = async (url, { body }) => {
+      if (url.includes('/models?')) return Response.json({
+        models: models.map((name) => ({ name: 'models/' + name, supportedGenerationMethods: ['generateContent'] })),
+      });
+      assert.match(url, /\/interactions$/);
+      if (JSON.parse(body).model === 'gemini-outro') return Response.json({
+        status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Outro modelo respondeu.' }] }],
+      });
+      const details = [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '12s' }];
+      if (++limitedCalls === 2) details.push({
+        '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+        violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }],
+      });
+      return Response.json({ error: { status: 'RESOURCE_EXHAUSTED', details } }, { status: 429 });
+    };
+    http.on('request', createApp(store, {
+      adminToken, mcpTokens: ['m'.repeat(43)], port, fetchModel,
+      chat: { gemini: { key: 'chave-teste', model: models[0] } },
+    }));
+    const base = `http://127.0.0.1:${port}/api/chat`;
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const list = async () => {
+      const response = await fetch(base + '/providers', { headers });
+      return {
+        models: (await response.json()).map(({ model }) => model),
+        limited: response.headers.get('X-Sherlock-Gemini-Quota'),
+      };
+    };
+    const ask = (provider) => fetch(base, {
+      method: 'POST', headers, body: JSON.stringify({ provider, messages: [{ role: 'user', content: 'Olá' }] }),
+    });
+    assert.deepEqual(await list(), { models, limited: null });
+    const first = await ask('gemini');
+    assert.equal(first.status, 429);
+    assert.equal(first.headers.get('Retry-After'), '12');
+    assert.equal(first.headers.get('X-Sherlock-Gemini-Quota'), 'limited');
+    assert.deepEqual(await list(), { models: [models[1]], limited: 'limited' });
+    assert.equal((await ask('gemini')).status, 429);
+    assert.equal(limitedCalls, 1);
+    assert.equal((await ask('gemini:gemini-outro')).status, 200);
+    t.mock.timers.tick(12_000);
+    assert.deepEqual(await list(), { models, limited: null });
+    const daily = await ask('gemini');
+    assert.equal(daily.status, 429);
+    assert.equal(daily.headers.get('Retry-After'), '108');
+    t.mock.timers.tick(107_000);
+    assert.deepEqual(await list(), { models: [models[1]], limited: 'limited' });
+    t.mock.timers.tick(1000);
+    assert.deepEqual(await list(), { models, limited: null });
+  } finally {
+    await new Promise((resolve) => http.close(resolve));
+    store.close();
+  }
+});
+
 test('o chat transcreve áudio autenticado sem usar o provedor de conversa', async () => {
   const store = openStore(':memory:');
   const http = createServer();
