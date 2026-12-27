@@ -10,7 +10,7 @@ const turn = z.discriminatedUnion('role', [
   z.object({ role: z.literal('assistant'), content: z.string().trim().min(1).max(8000) }),
 ]);
 const chatInput = z.object({
-  provider: z.union([z.enum(['openai', 'anthropic', 'gemini']), z.string().regex(/^chatgpt:[a-zA-Z0-9._-]{1,150}$/)]),
+  provider: z.union([z.enum(['openai', 'anthropic', 'gemini']), z.string().regex(/^(chatgpt|gemini):[a-zA-Z0-9._-]{1,150}$/)]),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   voice: z.boolean().optional(),
   listeningContext: z.string().trim().min(1).max(48_000).optional(),
@@ -21,6 +21,7 @@ const chatInput = z.object({
 
 const maxToolCalls = 8;
 const maxOutputTokens = 4096;
+const geminiApi = 'https://generativelanguage.googleapis.com/v1beta';
 
 class ChatError extends Error {
   constructor(status, message) {
@@ -29,7 +30,7 @@ class ChatError extends Error {
   }
 }
 
-async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents } = {}) {
+async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, readEvents, invalidRequest } = {}) {
   const response = await fetchModel(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -65,8 +66,9 @@ async function post(fetchModel, url, headers, body, signal, { plan, onHeaders, r
     throw new ChatError(429, 'O provedor retornou HTTP 429. Confira a cota e os limites de frequência da API.');
   }
   if ([401, 403, 404].includes(response.status)) {
-    throw new ChatError(502, 'Confira a chave de API e o acesso ao modelo configurado no servidor.');
+    throw new ChatError(502, 'Confira a chave de API e o acesso ao modelo selecionado.');
   }
+  if (response.status === 400 && invalidRequest) throw new ChatError(400, invalidRequest);
   if (!response.ok) throw new ChatError(502, 'O provedor recusou a solicitação.');
   if (!body.stream || response.headers.get('content-type')?.startsWith('application/json')) return response.json();
   const events = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ maxBufferSize: 4_000_000 }));
@@ -202,7 +204,7 @@ function gemini({ key, model }, fetchModel) {
   return {
     id: 'gemini', label: 'Gemini', model,
     async complete({ history, instructions, tools, effort, signal }) {
-      const { steps, status } = await post(fetchModel, 'https://generativelanguage.googleapis.com/v1beta/interactions', {
+      const { steps, status } = await post(fetchModel, geminiApi + '/interactions', {
         'x-goog-api-key': key,
         'Api-Revision': '2026-05-20',
       }, {
@@ -218,7 +220,7 @@ function gemini({ key, model }, fetchModel) {
           max_output_tokens: maxOutputTokens,
           ...(effort ? { thinking_level: effort } : {}),
         },
-      }, signal);
+      }, signal, { invalidRequest: 'O Gemini recusou a solicitação. Tente o nível de raciocínio padrão ou outro modelo com suporte a ferramentas.' });
       if (!Array.isArray(steps) || !['completed', 'requires_action'].includes(status)) {
         throw new ChatError(502, 'O Gemini retornou uma resposta incompleta.');
       }
@@ -379,14 +381,72 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
   const providers = [
     config.openai?.key && openai(config.openai, fetchModel),
     config.anthropic?.key && anthropic(config.anthropic, fetchModel),
-    config.gemini?.key && gemini(config.gemini, fetchModel),
   ].filter(Boolean);
+  const configuredGemini = config.gemini?.key ? gemini(config.gemini, fetchModel) : undefined;
+
+  let geminiCatalog;
+  let catalogExpires = 0;
+  let catalogRequest;
+  async function listGemini() {
+    if (!config.gemini?.key) return [];
+    if (geminiCatalog && Date.now() < catalogExpires) return geminiCatalog;
+    if (catalogRequest) return catalogRequest;
+    catalogRequest = (async () => {
+      const models = new Set();
+      const seen = new Set();
+      const signal = AbortSignal.timeout(12000);
+      let token;
+      do {
+        const url = new URL(geminiApi + '/models');
+        url.searchParams.set('pageSize', '1000');
+        if (token) url.searchParams.set('pageToken', token);
+        const response = await fetchModel(url.href, { method: 'GET', headers: { 'x-goog-api-key': config.gemini.key },
+          redirect: 'error', signal });
+        if (!response.ok) throw new Error('Gemini catalog unavailable');
+        const { models: entries = [], nextPageToken } = await response.json();
+        if (!Array.isArray(entries)) throw new Error('Invalid Gemini catalog');
+        for (const entry of entries) {
+          const name = typeof entry?.name === 'string' ? entry.name : '';
+          if (!/^models\/gemini-[a-zA-Z0-9._-]{1,143}$/.test(name)) continue;
+          // generateContent also covers specialized models whose output this text chat cannot use.
+          if (/-(?:tts|image|live|transcribe|native-audio|nano-banana|omni)(?:-|$)/.test(name)) continue;
+          const methods = entry.supportedGenerationMethods;
+          if (Array.isArray(methods) && methods.includes('generateContent')) models.add(name.slice(7));
+        }
+        token = nextPageToken;
+        if (token && (typeof token !== 'string' || seen.has(token) || seen.size >= 20)) throw new Error('Invalid catalog pagination');
+        if (token) seen.add(token);
+      } while (token);
+      const preferred = config.gemini.model;
+      geminiCatalog = models.delete(preferred) ? [preferred, ...models] : [...models];
+      catalogExpires = Date.now() + 5 * 60_000;
+      return geminiCatalog;
+    })().finally(() => { catalogRequest = undefined; });
+    return catalogRequest;
+  }
 
   api.get('/chat/audio', (_req, res) => res.json({
     enabled: Boolean(config.openai?.key),
   }));
   registerTranscription(api, config.openai?.key, fetchModel);
-  api.get('/chat/providers', (_req, res) => res.json(providers.map(({ id, label, model }) => ({ id, label, model }))));
+  api.get('/chat/providers', async (_req, res) => {
+    const options = providers.map(({ id, label, model }) => ({ id, label, model }));
+    if (configuredGemini) {
+      try {
+        const models = await listGemini();
+        if (!models.length) res.set('X-Sherlock-Gemini-Catalog', 'empty');
+        else {
+          return res.json([...options, ...models.map((model) => ({
+            id: model === config.gemini.model ? 'gemini' : `gemini:${model}`, label: 'Gemini', model,
+          }))]);
+        }
+      } catch {
+        res.set('X-Sherlock-Gemini-Catalog', 'unavailable');
+      }
+      options.push({ id: 'gemini', label: 'Gemini', model: configuredGemini.model });
+    }
+    res.json(options);
+  });
   api.post('/chat', async (req, res) => {
     const { provider: id, ...prompt } = chatInput.parse(req.body);
     const disconnect = new AbortController();
@@ -394,12 +454,20 @@ export function registerChat(api, { plan, createMemoryServer, config = {}, fetch
     const signal = AbortSignal.any([disconnect.signal, timeout]);
     res.once('close', () => disconnect.abort());
     try {
-      const provider = id.startsWith('chatgpt:')
+      let provider = id.startsWith('chatgpt:')
         ? openai({
           key: await plan.token(res), model: id.slice(8), plan: true,
           onHeaders: (headers) => forwardPlanLimits(headers, res),
         }, fetchModel)
-        : providers.find((item) => item.id === id);
+        : id === 'gemini' ? configuredGemini : providers.find((item) => item.id === id);
+      if (id.startsWith('gemini:') && config.gemini?.key) {
+        let models;
+        try { models = await listGemini(); }
+        catch { throw new ChatError(503, 'Não foi possível consultar os modelos Gemini. Tente novamente.'); }
+        const model = id.slice(7);
+        if (!models.includes(model)) throw new ChatError(400, 'Este modelo Gemini não está disponível no catálogo.');
+        provider = gemini({ ...config.gemini, model }, fetchModel);
+      }
       if (!provider) return res.status(503).json({ error: 'Configure este provedor no servidor antes de conversar.' });
       const result = await answer(createMemoryServer(res.locals.credentialIndex), provider, prompt, signal);
       if (!res.destroyed) res.json(result);

@@ -179,7 +179,23 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     content: [{ type: 'text', text: content }],
   }));
   let calls = 0;
+  let catalogCalls = 0;
   const fetchModel = async (url, { method, headers, body, signal, redirect }) => {
+    if (url.startsWith('https://generativelanguage.googleapis.com/v1beta/models?')) {
+      assert.equal(headers['x-goog-api-key'], 'chave-gemini-teste');
+      if (++catalogCalls === 1) return new Response(null, { status: 503 });
+      const page = new URL(url).searchParams.get('pageToken');
+      if (!page) return Response.json({
+        models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }],
+        nextPageToken: 'proxima',
+      });
+      assert.equal(page, 'proxima');
+      return Response.json({ models: [
+        { name: 'models/gemini-outro', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-embedding', supportedGenerationMethods: ['embedContent'] },
+        { name: 'models/gemini-3.1-flash-image', supportedGenerationMethods: ['generateContent'] },
+      ] });
+    }
     assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
     assert.equal(method, 'POST');
     assert.equal(redirect, 'error');
@@ -187,7 +203,12 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     assert.equal(headers['x-goog-api-key'], 'chave-gemini-teste');
     assert.equal(headers['Api-Revision'], '2026-05-20');
     const request = JSON.parse(body);
-    assert.equal(request.model, 'gemini-3.8-flash');
+    if (request.model === 'gemini-3.8-flash') {
+      return Response.json({ status: 'completed', steps: [
+        { type: 'model_output', content: [{ type: 'text', text: 'O modelo padrão respondeu.' }] },
+      ] });
+    }
+    assert.equal(request.model, 'gemini-outro');
     assert.equal(request.store, false);
     assert.equal(request.previous_interaction_id, undefined);
     assert.equal(request.generation_config.thinking_level, 'high');
@@ -225,12 +246,24 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     }));
     const base = `http://127.0.0.1:${port}/api/chat`;
     const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const fallback = await fetch(base + '/providers', { headers });
+    const defaultModel = { id: 'gemini', label: 'Gemini', model: 'gemini-3.8-flash' };
+    assert.equal(fallback.headers.get('X-Sherlock-Gemini-Catalog'), 'unavailable');
+    assert.deepEqual(await fallback.json(), [defaultModel]);
+    const fallbackChat = await fetch(base, {
+      method: 'POST', headers, body: JSON.stringify({ provider: 'gemini', messages }),
+    });
+    assert.equal(fallbackChat.status, 200);
+    assert.deepEqual(await fallbackChat.json(), { answer: 'O modelo padrão respondeu.', sources: [] });
     const providers = await fetch(base + '/providers', { headers }).then((response) => response.json());
-    assert.deepEqual(providers, [{ id: 'gemini', label: 'Gemini', model: 'gemini-3.8-flash' }]);
+    assert.deepEqual(providers, [
+      defaultModel,
+      { id: 'gemini:gemini-outro', label: 'Gemini', model: 'gemini-outro' },
+    ]);
     const audio = await fetch(base + '/audio', { headers }).then((response) => response.json());
     assert.deepEqual(audio, { enabled: false });
     const response = await fetch(base, {
-      method: 'POST', headers, body: JSON.stringify({ provider: 'gemini', effort: 'high', messages }),
+      method: 'POST', headers, body: JSON.stringify({ provider: 'gemini:gemini-outro', effort: 'high', messages }),
     });
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
@@ -238,6 +271,11 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
       sources: [{ id: note.id, title: note.title, source: note.source, updatedAt: note.updatedAt }],
     });
     assert.equal(calls, 2);
+    const unavailable = await fetch(base, {
+      method: 'POST', headers, body: JSON.stringify({ provider: 'gemini:gemini-inexistente', messages }),
+    });
+    assert.equal(unavailable.status, 400);
+    assert.equal(catalogCalls, 3);
   } finally {
     await new Promise((resolve) => http.close(resolve));
     store.close();

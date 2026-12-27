@@ -24,7 +24,7 @@ const preferenceKey = 'sherlock.hiddenChatModels';
 const selectedModelKey = 'sherlock.selectedChatModel';
 const conversationPrefix = 'sherlock.conversation.';
 const activeConversationKey = 'sherlock.activeConversation';
-const modelKey = ({ id, model }) => id.startsWith('chatgpt:') ? id : `${id}:${model}`;
+const modelKey = ({ id, model }) => id.includes(':') ? id : `${id}:${model}`;
 const modelLabel = ({ label, model }) => `${label} · ${model}`;
 const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 });
 
@@ -440,10 +440,18 @@ export function createChat({ request, dates, onOpenNote }) {
           });
         } catch (failure) { planMessage = failure.message; }
       }
-      const [options, plan, audio] = await Promise.all([
-        ...['/chat/providers', '/chat/plan'].map(async (path) => (await request(path, opts)).json()),
+      const [providerResponse, plan, audio] = await Promise.all([
+        request('/chat/providers', opts),
+        request('/chat/plan', opts).then((response) => response.json()),
         request('/chat/audio', opts).then((response) => response.json()).catch(() => ({ enabled: false })),
       ]);
+      const options = await providerResponse.json();
+      const geminiStatus = providerResponse.headers.get('X-Sherlock-Gemini-Catalog');
+      if (geminiStatus === 'unavailable') {
+        planMessage ||= 'Não foi possível listar os modelos Gemini. O modelo configurado continua disponível; tente atualizar a lista.';
+      } else if (geminiStatus === 'empty') {
+        planMessage ||= 'O catálogo do Gemini não retornou modelos para o chat. Você pode tentar o modelo configurado.';
+      }
       if (modelRequest !== controller) return;
       voice.setAudioOptions(audio);
       planSettings.hidden = !plan.enabled;
