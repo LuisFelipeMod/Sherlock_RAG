@@ -95,8 +95,35 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       assert.equal(client.getServerVersion()?.name, 'sherlock');
       assert.equal(client.getServerVersion()?.title, 'Sherlock');
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 5);
+      assert.equal(tools.length, 6);
       assert.ok(tools.every(({ annotations }) => annotations.readOnlyHint));
+      assert.match(client.getInstructions(), /chame validar_commit_convencional com a mensagem final de cada commit/);
+      const validateCommit = (mensagem) => client.callTool({
+        name: 'validar_commit_convencional', arguments: { mensagem },
+      });
+      for (const mensagem of [
+        'fix: corrige erro na busca',
+        'DOCS(painel): explica o uso',
+        'feat(api)!: altera o formato\r\n\r\nInclui o novo formato.\r\n\r\nBREAKING CHANGE: exige o novo campo\r\nRefs #123\r\n',
+        'fix!: exige o novo formato\n\nBREAKING-CHANGE: consulte\no guia de migração',
+      ]) {
+        const validated = await validateCommit(mensagem);
+        assert.equal(validated.isError ?? false, false);
+        assert.deepEqual(JSON.parse(validated.content[0].text), {
+          valida: true, mensagem: mensagem.replaceAll('\r\n', '\n'),
+        });
+      }
+      for (const mensagem of [
+        '', 'corrige a busca', 'fix: ', 'fix:  corrige a busca', 'fix( ): corrige a busca',
+        'fix: corrige a busca\nCorpo sem separador.',
+        'feat: altera o formato\n\nBreaking Change: exige o novo campo',
+        'feat: altera o formato\n\nBREAKING CHANGE: \nRefs #123',
+        'fix: corrige\u0000a busca',
+      ]) {
+        const invalidCommit = await validateCommit(mensagem);
+        assert.equal(invalidCommit.isError, true, JSON.stringify(mensagem));
+        assert.equal(JSON.parse(invalidCommit.content[0].text).valida, false);
+      }
       const result = await client.callTool({ name: 'buscar_memoria', arguments: { query: 'logistica' } });
       assert.equal(JSON.parse(result.content[0].text)[0].id, note.id);
       const detail = await client.callTool({ name: 'ler_memoria', arguments: { id: note.id } });

@@ -182,6 +182,12 @@ Para favorecer a busca automática, deixe esta instrução configurada uma vez n
 
 Teste em uma conversa nova com “Quais dos meus projetos usam Python?”. Confira o resultado contra as notas salvas. A ferramenta de busca funciona melhor com termos específicos. As ferramentas de listar e ler ajudam a recuperar a visão geral do perfil e detalhes completos.
 
+## Fazer commits com Sherlock
+
+Ao receber um pedido de commit, o cliente MCP inspeciona as mudanças e chama `validar_commit_convencional` com a mensagem completa. Depois que a ferramenta retornar `valida: true`, o cliente com acesso ao repositório executa o Git localmente com a mensagem devolvida. No chat do painel, o Sherlock entrega a mensagem validada para uso no repositório.
+
+A ferramenta aceita chaves MCP de leitura e segue o formato `tipo(escopo)!: descrição`, com escopo e `!` opcionais. Por exemplo, `fix(mcp): corrige a paginação`. Se a mensagem mudar, valide a nova versão antes de executar o commit. [Conventional Commits 1.0.0](https://www.conventionalcommits.org/pt-br/v1.0.0/)
+
 ## Criar ou otimizar um currículo para uma vaga
 
 Peça “Adapte meu currículo para esta vaga” no chat do Sherlock ou em um cliente conectado ao MCP. Inclua a descrição completa da vaga e o CV base, se houver. Clientes com navegação podem usar o link da vaga. No chat do painel ou se o cliente não conseguir ler a página, cole a descrição completa.

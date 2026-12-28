@@ -7,6 +7,10 @@ import { openStore } from './store.js';
 
 const adminToken = 'a'.repeat(43);
 const mcpToken = 'b'.repeat(43);
+const chatTools = [
+  'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf',
+  'validar_commit_convencional', 'criar_documento',
+];
 
 test('o chat autenticado executa ferramentas do MCP e mostra as fontes para OpenAI e Claude', async () => {
   const store = openStore(':memory:');
@@ -19,8 +23,9 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const request = JSON.parse(body);
     requests.push(request);
     const toolNames = request.tools.map(({ name }) => name);
-    assert.deepEqual(toolNames, ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento']);
+    assert.deepEqual(toolNames, chatTools);
     if (url === 'https://api.openai.com/v1/responses') {
+      assert.match(request.instructions, /chame validar_commit_convencional com a mensagem final de cada commit/);
       assert.equal(headers.Authorization, 'Bearer chave-openai-teste');
       assert.equal(request.store, false);
       if (request.input.at(-1).content?.startsWith('{"pedido":')) {
@@ -215,9 +220,7 @@ test('o Gemini reaproveita o histórico e consulta a memória em rodadas sem est
     assert.equal(request.previous_interaction_id, undefined);
     assert.equal(request.generation_config.thinking_level, 'high');
     assert.match(request.system_instruction, /consulte as ferramentas/);
-    assert.deepEqual(request.tools.map(({ name }) => name), [
-      'buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento',
-    ]);
+    assert.deepEqual(request.tools.map(({ name }) => name), chatTools);
     assert.equal(request.tools[0].parameters.properties.query.type, 'string');
     if (++calls === 1) {
       assert.deepEqual(request.input, input);
@@ -443,7 +446,6 @@ test('o chat libera todas as ferramentas para o login com a chave mestra', async
   const masterToken = 'm'.repeat(43);
   const store = openStore(':memory:');
   const http = createServer();
-  const baseTools = ['buscar_memoria', 'listar_memorias', 'ler_memoria', 'otimizar_curriculo', 'gerar_curriculo_pdf', 'criar_documento'];
   const note = { title: 'Projeto teste', category: 'projeto', body: 'Descrição inicial.' };
   const toolCall = (name, args) => Response.json({ status: 'completed', output: [{
     type: 'function_call', call_id: name, name, arguments: JSON.stringify(args),
@@ -459,7 +461,7 @@ test('o chat libera todas as ferramentas para o login com a chave mestra', async
         const { input, tools } = JSON.parse(body);
         const master = input[0].content === 'Crie e atualize uma nota.';
         const names = tools.map(({ name }) => name);
-        assert.deepEqual(names, master ? [...baseTools, 'criar_memoria', 'atualizar_memoria'] : baseTools);
+        assert.deepEqual(names, master ? [...chatTools, 'criar_memoria', 'atualizar_memoria'] : chatTools);
         const item = input.at(-1);
         if (item.role === 'user') return toolCall('criar_memoria', note);
         if (master && item.call_id === 'criar_memoria') {
