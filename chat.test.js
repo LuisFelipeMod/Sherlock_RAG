@@ -11,6 +11,7 @@ const mcpToken = 'b'.repeat(43);
 test('o chat autenticado executa ferramentas do MCP e mostra as fontes para OpenAI e Claude', async () => {
   const store = openStore(':memory:');
   const note = store.save({ title: 'Projeto teste', body: 'Automação com Python.', category: 'projeto', source: 'Nota local' });
+  const resumeMarkdown = '# Currículo\n\nAutomação em Python.\n\nStack & Keywords: Python, Automação';
   let providerError;
   const requests = [];
   const fetchModel = async (url, { body, headers }) => {
@@ -34,6 +35,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
       }
       if (request.input.at(-1).content?.startsWith('Otimize meu CV para esta vaga: Python obrigatório.')) {
         assert.match(request.instructions, /acione otimizar_curriculo/);
+        assert.match(request.instructions, /Encerre o corpo do currículo .*Stack & Keywords:/);
         return Response.json({ status: 'completed', output: [
           { type: 'function_call', call_id: 'call_cv', name: 'otimizar_curriculo',
             arguments: '{"descricao_vaga":"Python obrigatório."}' },
@@ -46,7 +48,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
         if (request.input[0].content.includes('Automação')) {
           return Response.json({ status: 'completed', output: [{
             type: 'function_call', call_id: 'call_pdf', name: 'gerar_curriculo_pdf',
-            arguments: JSON.stringify({ titulo: 'Currículo', curriculo_markdown: '# Currículo\n\nAutomação em Python.' }),
+            arguments: JSON.stringify({ titulo: 'Currículo', curriculo_markdown: resumeMarkdown }),
           }] });
         }
         return Response.json({ status: 'completed', output: [
@@ -56,7 +58,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
       if (request.input.at(-1).call_id === 'call_pdf') {
         assert.deepEqual(JSON.parse(request.input.at(-1).output), { arquivo: 'curriculo.pdf' });
         return Response.json({ status: 'completed', output: [
-          { type: 'message', content: [{ type: 'output_text', text: '# Currículo\n\nAutomação em Python.' }] },
+          { type: 'message', content: [{ type: 'output_text', text: resumeMarkdown }] },
         ] });
       }
       if (request.input.at(-1).role === 'user') {
@@ -140,7 +142,7 @@ test('o chat autenticado executa ferramentas do MCP e mostra as fontes para Open
     const finishedCv = await ask('openai', [{ role: 'user', content: 'Otimize meu CV para esta vaga: Python obrigatório. Experiência: Automação em Python.' }]);
     assert.equal(finishedCv.status, 200);
     const { answer, attachments } = await finishedCv.json();
-    assert.match(answer, /Automação em Python/);
+    assert.equal(answer, resumeMarkdown);
     assert.equal(attachments.length, 1);
     assert.equal(attachments[0].name, 'curriculo.pdf');
     assert.equal(attachments[0].mimeType, 'application/pdf');

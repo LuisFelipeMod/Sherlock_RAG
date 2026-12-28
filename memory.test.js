@@ -117,6 +117,7 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
       const ready = await runCvTool({ descricao_vaga: description });
       assert.equal(ready.status, 'vaga_disponivel');
       assert.equal(ready.vaga.descricao, description);
+      assert.match(ready.etapas.join('\n'), /Encerre o corpo do currículo .*Stack & Keywords:/);
       const pdf = await client.callTool({ name: 'gerar_curriculo_pdf', arguments: {
         titulo: 'Currículo', curriculo_markdown: '# Currículo\n\nDesenvolvimento de APIs.',
       } });
