@@ -19,7 +19,7 @@
   <main class="docs">
     <header class="docs-intro">
       <h1>Documentação do Sherlock</h1>
-      <p>Registre suas notas, consulte-as no chat do Sherlock ou conecte a mesma base ao Codex, Claude ou Grok.</p>
+      <p>Registre suas notas e consulte a mesma base no chat do Sherlock ou em clientes como Codex, ChatGPT e Gemini.</p>
     </header>
 
     <div class="docs-layout">
@@ -30,6 +30,7 @@
           <li><a href="#dispositivos">Sessões e dispositivos</a></li>
           <li><a href="#chat">Conversar no painel</a></li>
           <li><a href="#mcp">Instalar o conector MCP</a></li>
+          <li><a href="#mcp-oauth">OAuth 2.1 e ChatGPT</a></li>
           <li><a href="#codex">Codex</a></li>
           <li><a href="#claude">Claude</a></li>
           <li><a href="#gemini">Gemini</a></li>
@@ -107,15 +108,34 @@ npm start</code></pre>
 
         <section class="card docs-section" id="mcp" aria-labelledby="mcp-heading">
           <h2 id="mcp-heading">Instalar o conector MCP</h2>
-          <p>O MCP é a conexão que permite à IA buscar, listar e ler as notas do Sherlock. Configure o endereço e uma chave de leitura no cliente que você usa.</p>
+          <p>O MCP permite à IA buscar, listar e ler as notas do Sherlock. Escolha o endereço conforme a autenticação do cliente.</p>
           <dl class="docs-settings">
-            <dt>Endereço MCP em produção</dt>
-            <dd><code>https://sherlock.modestolabs.com/mcp</code> para acessar a base hospedada pelo Codex, Claude ou Grok.</dd>
-            <dt>Endereço MCP local</dt>
+            <dt>MCP hospedado com chave de API</dt>
+            <dd><code>https://sherlock.modestolabs.com/mcp</code> para Codex, Claude, Gemini CLI ou Grok. Use uma das chaves de <code>RAG_MCP_TOKENS</code> para leitura ou de <code>RAG_MCP_WRITE_TOKENS</code> para criar e atualizar notas. Use uma chave por cliente e reserve <code>RAG_ADMIN_TOKEN</code> para o painel.</dd>
+            <dt>MCP local com chave de API</dt>
             <dd><code>http://127.0.0.1:8787/mcp</code> para testar com um cliente no mesmo computador, com o Sherlock rodando localmente.</dd>
-            <dt>Chave de leitura</dt>
-            <dd>Escolha um dos valores de <code>RAG_MCP_TOKENS</code>. As chaves ficam separadas por vírgulas no <code>.env</code> local ou nas variáveis da hospedagem. Use uma chave por cliente e reserve <code>RAG_ADMIN_TOKEN</code> para o painel.</dd>
+            <dt>MCP hospedado com OAuth 2.1</dt>
+            <dd><code>https://sherlock.modestolabs.com/mcp-oauth</code> para ChatGPT e Gemini, quando o administrador habilitar a rota. Os escopos dependem da chave usada para entrar no painel e do acesso autorizado no Sherlock.</dd>
           </dl>
+        </section>
+
+        <section class="card docs-section" id="mcp-oauth" aria-labelledby="mcp-oauth-heading">
+          <h2 id="mcp-oauth-heading">OAuth 2.1 no MCP</h2>
+          <p>A chave principal pode autorizar <code>memoria:read</code> para buscar, listar e ler notas. Com a chave mestra, quando o cliente pede <code>memoria:write</code>, você também pode autorizar o catálogo completo do MCP, incluindo criar e atualizar notas e criar documentos. O botão <strong>Conectar ChatGPT</strong> no painel autoriza o uso da assinatura no chat do Sherlock por um fluxo separado.</p>
+          <h3>Conectar no ChatGPT web</h3>
+          <ol>
+            <li>Abra <strong>Plugins → + → Add custom MCP server</strong>, se a opção estiver disponível no seu workspace.</li>
+            <li>Informe <code>https://sherlock.modestolabs.com/mcp-oauth</code> e selecione OAuth. Entre no painel do Sherlock, volte à página de autorização e escolha <strong>Autorizar leitura</strong> ou <strong>Autorizar acesso completo</strong>, conforme a chave e os escopos solicitados.</li>
+            <li>Abra uma conversa, selecione <strong>@Sherlock</strong> e peça uma busca por uma nota que já exista no painel.</li>
+          </ol>
+          <p><a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">Conexões MCP no ChatGPT</a></p>
+          <h3>Habilitar no Railway</h3>
+          <ol>
+            <li>Execute <code>npm run setup -- --oauth</code> para gerar as chaves em <code>.env.oauth</code>. Guarde esse arquivo como segredo.</li>
+            <li>Na aba <strong>Variables</strong> do serviço no Railway, configure <code>RAG_PUBLIC_ORIGIN</code> com a origem HTTPS do Sherlock sem barra final. Adicione <code>RAG_MCP_OAUTH_JWKS</code> e <code>RAG_MCP_OAUTH_COOKIE_KEY</code> com os valores gerados. Ao preencher o campo individual da chave de assinatura, copie apenas o JSON, entre chaves.</li>
+            <li>Aplique o deploy e abra <code>/.well-known/oauth-protected-resource/mcp-oauth</code> no domínio do Sherlock. Confira se <code>authorization_servers</code> indica a origem do Sherlock e se <code>scopes_supported</code> inclui <code>memoria:read</code>.</li>
+          </ol>
+          <p><a href="https://docs.railway.com/variables">Variáveis no Railway</a></p>
         </section>
 
         <section class="card docs-section" id="codex" aria-labelledby="codex-heading">
@@ -148,7 +168,11 @@ codex</code></pre>
 
         <section class="card docs-section" id="gemini" aria-labelledby="gemini-heading">
           <h2 id="gemini-heading">Conectar no Gemini</h2>
-          <h3>Gemini CLI</h3>
+          <h3>Gemini web com OAuth</h3>
+          <p>Se <strong>Custom apps</strong> estiver disponível na sua conta, abra <strong>Configurações → Connected Apps → Custom apps</strong>. Adicione <code>https://sherlock.modestolabs.com/mcp-oauth</code> e aprove o acesso no Sherlock. O Google documenta essa opção para contas pessoais nos Estados Unidos. <a href="https://support.google.com/gemini/answer/17209137">Apps personalizados no Gemini</a></p>
+          <h3>Gemini CLI com OAuth</h3>
+          <p>Em <code>mcpServers</code> no arquivo <code>~/.gemini/settings.json</code>, configure <code>httpUrl</code> com <code>https://sherlock.modestolabs.com/mcp-oauth</code>. Em <code>oauth</code>, use <code>enabled: true</code>, <code>clientId: "sherlock-gemini-cli"</code> e <code>scopes: ["memoria:read"]</code>. Para autorizar acesso completo com a chave mestra, acrescente <code>memoria:write</code> à lista. Execute <code>/mcp auth sherlock</code> para um servidor cadastrado como <code>sherlock</code>. <a href="https://geminicli.com/docs/tools/mcp-server/#managing-oauth-authentication">OAuth no Gemini CLI</a></p>
+          <h3>Gemini CLI com chave de API</h3>
           <p>No arquivo <code>~/.gemini/settings.json</code>, acrescente o servidor a <code>mcpServers</code>, preservando as demais configurações. Substitua <code>SUA_CHAVE</code> por uma chave de leitura. Proteja o arquivo, pois ele conterá a chave.</p>
           <p id="credentials-login">Entre no painel para visualizar o exemplo de configuração.</p>
           <div id="credentials" hidden>
@@ -181,7 +205,9 @@ codex</code></pre>
             <dt>A chave de leitura do conector foi recusada</dt>
             <dd>Confira se copiou apenas um valor de <code>RAG_MCP_TOKENS</code>. No Codex, verifique se ele foi iniciado no terminal em que a variável foi exportada.</dd>
             <dt>O cliente não consegue se conectar</dt>
-            <dd>Confira se o painel abre e se o conector usa <code>https://sherlock.modestolabs.com/mcp</code>. Se estiver testando localmente pelo Codex, mantenha o servidor local rodando.</dd>
+            <dd>Confira se o painel abre e se o endereço corresponde à autenticação escolhida. Use <code>/mcp</code> com chave de API ou <code>/mcp-oauth</code> com OAuth. Se estiver testando localmente pelo Codex, mantenha o servidor local rodando.</dd>
+            <dt>O login OAuth ocorreu, mas o acesso foi recusado</dt>
+            <dd>Na tela de autorização, confirme que o painel está aberto no mesmo navegador com a chave principal ou mestra. Se o cliente perdeu a autorização ou recebe <code>401</code>, reconecte o Sherlock. Se o MCP devolver <code>403</code>, confira o escopo <code>memoria:read</code>.</dd>
             <dt>A IA não encontrou a nota</dt>
             <dd>Confirme que a nota foi salva no painel da mesma instalação e tente o título ou uma palavra-chave exata. Se estiver usando um cliente externo, confira também se o conector está ativo na conversa.</dd>
           </dl>

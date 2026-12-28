@@ -66,6 +66,8 @@ test('painel e cliente MCP usam a mesma base com chaves de acesso distintas', as
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpToken) })).status, 401);
     assert.equal((await fetch(`${base}/api/notes`, { headers: headers(mcpWriteToken) })).status, 401);
     assert.equal((await fetch(`${base}/mcp`, { headers: headers(adminToken) })).status, 401);
+    assert.equal((await fetch(`${base}/mcp-oauth`)).status, 404);
+    assert.equal((await fetch(`${base}/.well-known/oauth-protected-resource/mcp-oauth`)).status, 404);
     assert.equal((await fetch(`${base}/api/notes`, {
       headers: { ...headers(adminToken), Origin: 'https://outro.example' },
     })).status, 403);

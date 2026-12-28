@@ -25,7 +25,7 @@ const workflow = [
   'Em seguida, sugira melhorias específicas em ordem de prioridade. Vincule cada sugestão à vaga e ao texto do CV. Separe ajustes de redação aplicáveis agora de informações ou competências que o usuário precisa confirmar ou desenvolver.',
 ];
 
-export function registerCvTool(server) {
+export function registerCvTool(server, metadata) {
   server.registerTool('otimizar_curriculo', {
     title: 'Criar ou otimizar currículo para uma vaga',
     description: 'Orienta a criação ou adaptação de um currículo para uma vaga, incluindo análise de aderência e estimativa de ATS. Passe a descrição completa colada pelo usuário ou lida no link com a navegação do cliente. Se não conseguir acessar a vaga, passe apenas o link. Se não houver vaga informada, chame sem argumentos. Use o resultado para conduzir a conversa ou redigir os entregáveis com o modelo do cliente.',
@@ -34,6 +34,7 @@ export function registerCvTool(server) {
       link_vaga: z.url({ protocol: /^https?$/ }).max(2048).optional().describe('Endereço da vaga, quando fornecido.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: metadata,
   }, ({ descricao_vaga: description, link_vaga: link }) => {
     const result = description
       ? { status: 'vaga_disponivel', vaga: { descricao: description, link }, etapas: workflow }
@@ -53,6 +54,7 @@ export function registerCvTool(server) {
       curriculo_markdown: z.string().trim().min(1).max(30_000),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: metadata,
   }, async ({ titulo, curriculo_markdown: markdown }) => {
     const pdf = await renderResumePdf(titulo, markdown);
     return { content: [

@@ -1,11 +1,12 @@
 # Sherlock
 
-Sherlock reúne seu perfil profissional, projetos e outras notas em uma base única. Você administra os dados no navegador. O chat do painel usa o Sherlock MCP para consultar suas notas. Codex, Claude e Grok também podem acessar a base diretamente pelo endereço MCP.
+Sherlock reúne seu perfil profissional, projetos e outras notas em uma base única. Você administra os dados no navegador. O chat do painel usa o Sherlock MCP para consultar suas notas. Codex, Claude e Grok podem acessar a base com chaves de API em `/mcp`. Quando o OAuth 2.1 está habilitado, ChatGPT e Gemini também podem consultar a base por `/mcp-oauth`.
 
 ```mermaid
 flowchart LR
   U["Painel no celular ou computador"] --> S["Serviço privado"]
-  C["Codex, Claude e Grok"] -->|MCP de leitura| S
+  C["Codex, Claude e Grok"] -->|MCP com chave de API| S
+  O["ChatGPT e Gemini"] -->|MCP com OAuth 2.1| S
   S --> B["SQLite em volume persistente"]
   S -->|Chat em /chat| L["APIs da OpenAI, Anthropic e Google"]
 ```
@@ -150,9 +151,11 @@ O Railway permite usar a base mesmo com o notebook desligado. O notebook antigo 
 
 5. Abra o endereço HTTPS e salve uma nota de teste. Verifique a persistência após um redeploy e então importe seu material. Use um único servidor ativo como fonte da verdade. O serviço local e o remoto usam arquivos de banco distintos.
 
+Para habilitar a rota para ChatGPT e Gemini, configure também o [OAuth 2.1 no MCP](#oauth-21-no-mcp-para-chatgpt-e-gemini).
+
 ## Conectar as IAs
 
-O endereço MCP é o domínio do serviço mais `/mcp`. Use uma chave exclusiva por cliente. Chaves em `RAG_MCP_TOKENS` dão acesso de leitura. Chaves em `RAG_MCP_WRITE_TOKENS` também habilitam `criar_memoria` e `atualizar_memoria`. Cadastre a chave no servidor e use o mesmo valor na variável que o conector usa para autenticar, como `RAG_CODEX_WRITE_TOKEN` no Codex. Reinicie o serviço após alterar as chaves.
+O endereço MCP para clientes que usam chave de API é o domínio do serviço mais `/mcp`. Use uma chave exclusiva por cliente. Chaves em `RAG_MCP_TOKENS` dão acesso de leitura. Chaves em `RAG_MCP_WRITE_TOKENS` também habilitam `criar_memoria` e `atualizar_memoria`. Cadastre a chave no servidor e use o mesmo valor na variável que o conector usa para autenticar, como `RAG_CODEX_WRITE_TOKEN` no Codex. Reinicie o serviço após alterar as chaves.
 
 `criar_memoria` recebe `title` (título), `category` (`perfil`, `projeto` ou `outro`), `body` (conteúdo) e, opcionalmente, `source` (fonte). A ferramenta retorna a nota salva com o ID. Ela fica disponível para busca e aparece no painel.
 
@@ -181,6 +184,48 @@ Para favorecer a busca automática, deixe esta instrução configurada uma vez n
 > Quando minha pergunta depender de meu perfil profissional, experiência ou projetos, consulte o conector Sherlock antes de responder. Cite a nota usada. Se não houver dados relevantes, diga isso.
 
 Teste em uma conversa nova com “Quais dos meus projetos usam Python?”. Confira o resultado contra as notas salvas. A ferramenta de busca funciona melhor com termos específicos. As ferramentas de listar e ler ajudam a recuperar a visão geral do perfil e detalhes completos.
+
+### OAuth 2.1 no MCP para ChatGPT e Gemini
+
+O Sherlock emite os próprios tokens OAuth 2.1 com `oidc-provider`. A rota `/mcp-oauth` usa a chave que iniciou a sessão do painel para determinar os escopos na mesma base SQLite de `/mcp`. O botão **Conectar ChatGPT** no painel autoriza o uso da assinatura no chat do Sherlock por um fluxo separado.
+
+| Chave usada no painel | Escopo OAuth | Ferramentas |
+| --- | --- | --- |
+| Principal (`RAG_ADMIN_TOKEN`) | `memoria:read` | Buscar, listar e ler notas |
+| Mestra (`RAG_MASTER_TOKEN`) | `memoria:read memoria:write` ao autorizar acesso completo | Consultar, criar e atualizar notas, criar documentos e usar as ferramentas de currículo e validação de commits |
+
+O acesso completo aparece na tela de consentimento quando o cliente pede escrita e a sessão foi iniciada com a chave mestra. A chave mestra também pode autorizar só leitura. Cada aprovação cria uma autorização própria e a renovação do token preserva os escopos concedidos.
+
+1. Execute `npm run setup -- --oauth` para gerar a chave de assinatura e a chave dos cookies em `.env.oauth`. Guarde esse arquivo como segredo e use as mesmas chaves nos próximos deploys.
+2. No Railway, abra **Variables** no serviço do Sherlock, adicione as variáveis abaixo e aplique o deploy. O emissor usa a origem pública do próprio Sherlock. [Variáveis no Railway](https://docs.railway.com/variables)
+
+   | Variável | Valor |
+   | --- | --- |
+   | `RAG_PUBLIC_ORIGIN` | Origem HTTPS do Sherlock, sem caminho ou barra final |
+   | `RAG_MCP_OAUTH_JWKS` | JSON privado de `.env.oauth`. Se preencher o campo individual no Railway, copie o JSON a partir de `{` até `}`. |
+   | `RAG_MCP_OAUTH_COOKIE_KEY` | Valor gerado em `.env.oauth` para assinar os cookies OAuth |
+
+3. Abra `/.well-known/oauth-protected-resource/mcp-oauth` no domínio do Sherlock e confira o recurso, o emissor e o escopo. A descoberta do emissor fica em `/.well-known/oauth-authorization-server` e publica os endereços de autorização, troca de tokens, chaves públicas, registro e revogação. O Sherlock usa Authorization Code com PKCE `S256`. A base SQLite guarda os clientes e autorizações para que a conexão sobreviva a reinícios.
+4. Cadastre a URL HTTPS de `/mcp-oauth` em **Plugins → + → Add custom MCP server** no ChatGPT web ou em **Configurações → Connected Apps → Custom apps** no Gemini web, se a opção estiver disponível. Os dois podem usar o registro dinâmico (DCR). Quando o cliente abrir a tela de autorização do Sherlock, entre no painel e escolha **Autorizar leitura** ou **Autorizar acesso completo**, conforme a chave e os escopos solicitados. [ChatGPT web](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Gemini web](https://support.google.com/gemini/answer/17209137)
+
+Refaça a conexão se o cliente estava conectado a outro emissor OAuth ou se você quiser conceder escrita a uma conexão que já tem apenas leitura.
+
+No **Gemini CLI**, adicione este servidor a `mcpServers` em `~/.gemini/settings.json` e execute `/mcp auth sherlock`. O cliente OAuth `sherlock-gemini-cli` já está cadastrado no Sherlock. O exemplo pede leitura. Para autorizar acesso completo com a chave mestra, acrescente `memoria:write` a `scopes`. [OAuth no Gemini CLI](https://geminicli.com/docs/tools/mcp-server/#managing-oauth-authentication)
+
+```json
+{
+  "mcpServers": {
+    "sherlock": {
+      "httpUrl": "https://seu-dominio/mcp-oauth",
+      "oauth": {
+        "enabled": true,
+        "clientId": "sherlock-gemini-cli",
+        "scopes": ["memoria:read"]
+      }
+    }
+  }
+}
+```
 
 ## Fazer commits com Sherlock
 

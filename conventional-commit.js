@@ -45,7 +45,7 @@ function validationError(message) {
   if (footer && !footer.hasValue) return `Informe um valor para o rodapé ${footer.token}.`;
 }
 
-export function registerCommitTool(server) {
+export function registerCommitTool(server, metadata) {
   server.registerTool('validar_commit_convencional', {
     title: 'Validar mensagem de Conventional Commit',
     description: 'Chame antes de cada commit Git solicitado pelo usuário. Passe a mensagem final completa com cabeçalho, corpo e rodapés. Execute o commit somente com a mensagem retornada como válida.',
@@ -53,6 +53,7 @@ export function registerCommitTool(server) {
       mensagem: z.string().max(45_000).describe('Mensagem final que será enviada ao Git.'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
+    _meta: metadata,
   }, ({ mensagem }) => {
     const message = mensagem.replaceAll('\r\n', '\n');
     const error = validationError(message);
